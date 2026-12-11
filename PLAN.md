@@ -83,6 +83,7 @@ Automate only once there are 6 to 8 weeks of data (around 2026-11-26 to 2026-12-
 - [ ] Tests with sanitized fixtures (parsers in `sync.py`, stats in `export.py`)
 - [x] Sync failures shown in the UI (expired key, Garmin down)
 - [x] Phone layout (iPhone 13 Pro width) and home-screen web app: manifest, icon, safe areas, full-screen pop-ups, export via the share sheet
+- [x] Switched to a Pixel 11 Pro (2026-12-11): installed Chrome app, maskable icon, no iOS status-bar padding, export shared as .txt if Chrome won't share JSON
 - [ ] Loading states
 - [ ] README
 - [x] Hosted on the Raspberry Pi: systemd units, deploy by `git push pi main`, database on the HDD (`GARMIN_DB`), `docs/deploy-pi.md`

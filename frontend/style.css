@@ -839,10 +839,17 @@ section h4 {
     border-color: var(--mute)
 }
 
-/* Phone width (iPhone 13 Pro is 390 px). */
+/* Chrome's own pull-to-refresh would fight the dashboard's one in the installed app (see the script). */
+@media (display-mode: standalone) {
+    html {
+        overscroll-behavior-y: none
+    }
+}
+
+/* Phone width (Pixel 11 Pro is about 410 px). */
 @media (max-width:600px) {
     main {
-        padding-top: calc(32px + env(safe-area-inset-top));  /* iOS blurs a band just below the status bar; keep the title out of it */
+        padding-top: calc(18px + env(safe-area-inset-top));
         padding-left: max(16px, env(safe-area-inset-left));
         padding-right: max(16px, env(safe-area-inset-right))
     }
@@ -968,7 +975,7 @@ section h4 {
         z-index: 2;
         align-items: center;
         margin: 0 0 4px;
-        padding: calc(32px + env(safe-area-inset-top)) 0 10px;  /* iOS blurs a band just below the status bar; keep the title out of it */
+        padding: calc(12px + env(safe-area-inset-top)) 0 10px;
         background: var(--bg);
         border-bottom: 1px solid var(--line)
     }

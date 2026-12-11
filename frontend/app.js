@@ -503,13 +503,15 @@ $('#app').onsubmit = e => {
 };
 $('#export').onclick = async () => {
     const url = '/api/export?days=' + $('#range').value;
-    // On the phone, open the share sheet (e.g. straight into the Claude app); a home-screen web app can't show a plain download.
+    // On the phone, open the share sheet (e.g. straight into the Claude app). Chrome on Android only shares some file
+    // types and JSON may not be one, so it falls back to the same JSON as a .txt file, then to a plain download.
     if (!matchMedia('(pointer:coarse)').matches || !navigator.canShare) { location.href = url; return }
     try {
         const r = await fetch(url); if (!r.ok) throw new Error(r.statusText);
-        const name = (r.headers.get('Content-Disposition') || '').match(/filename="(.+)"/)?.[1] || 'garmin-export.json';
-        const file = new File([await r.blob()], name, { type: 'application/json' });
-        if (navigator.canShare({ files: [file] })) await navigator.share({ files: [file] }); else location.href = url;
+        const name = (r.headers.get('Content-Disposition') || '').match(/filename="(.+)"/)?.[1] || 'garmin-export.json', blob = await r.blob();
+        const file = [new File([blob], name, { type: 'application/json' }), new File([blob], name.replace(/\.json$/, '') + '.txt', { type: 'text/plain' })]
+            .find(f => navigator.canShare({ files: [f] }));
+        if (file) await navigator.share({ files: [file] }); else location.href = url;
     } catch (err) {
         if (err.name === 'NotAllowedError') location.href = url;  // the tap expired while the export loaded
         else if (err.name !== 'AbortError') say('Export failed: ' + err.message);
@@ -522,7 +524,7 @@ function showView(v) {
 document.querySelector('nav.views').onclick = e => { const b = e.target.closest('[data-view]'); if (b) showView(b.dataset.view) };
 // Swipe left for Workouts, right for Graphs: the other view slides in over the current one, following the finger,
 // while the current one moves a little the same way. Not from charts, the map, sideways-scrolling rows or the screen
-// edges (Safari's back and forward swipes).
+// edges (Android's back gesture).
 {
     const app = $('#app'), still = matchMedia('(prefers-reduced-motion: reduce)');
     let sx = null, sy = 0, dx = 0, lock = null, last = [], peek = null;  // lock: null until the gesture's direction is known, then 'x' or 'y'
@@ -614,8 +616,8 @@ $('#sync').onclick = async e => {
     try { const r = await api('/api/sync', { method: 'POST' }); if (r.errors.length) say('Some data could not be synced: ' + r.errors.join(' | ')); await load() }
     catch (err) { say('Sync failed: ' + err.message) } finally { b.disabled = false; b.textContent = 'Sync now' }
 };
-// Pull down at the top of the page to reload it. Only in the home-screen app: Safari itself already has this.
-if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) {
+// Pull down at the top of the page to reload it. Only in the installed app: Chrome itself already has this in a tab.
+if (matchMedia('(display-mode: standalone)').matches) {
     // A deliberate pull only: 140 px straight down, and a drag that turns sideways (a swipe between views) or
     // scrolls the page is not a pull.
     const ptr = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'ptr', textContent: '↻' })), PULL = 140;
