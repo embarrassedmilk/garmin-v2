@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import threading
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -936,3 +937,65 @@ class AnomalyRefinementTest(TempDbCase):
         body = api.get("/api/activities/1/samples").json()
         self.assertEqual(body["samples"]["t_s"][:3], [0, 10, 20])
         self.assertEqual([f["type"] for f in body["hr_anomalies"]], ["sudden_drop"])
+
+
+FAKE_CLAUDE = """#!/usr/bin/env python3
+import json, os, sys
+data = sys.stdin.read()
+json.dump({"argv": sys.argv[1:], "env": dict(os.environ), "cwd": os.getcwd(), "cwd_files": os.listdir("."),
+           "stdin": data}, open(os.environ["HOME"] + "/call.json", "w"))
+print(json.dumps(%s))
+"""
+
+
+class InsightsTest(TempDbCase):
+    def fake(self, reply):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        path = Path(home.name) / "claude"
+        path.write_text(FAKE_CLAUDE % repr(reply))
+        path.chmod(0o755)
+        env = patch.dict(os.environ, {"CLAUDE_BIN": str(path), "HOME": home.name, "GARMIN_API_KEY": "secret-key"})
+        env.start()
+        self.addCleanup(env.stop)
+        return Path(home.name)
+
+    def run_once(self, client):
+        self.assertEqual(client.post("/api/insights").status_code, 202)
+        for _ in range(200):
+            s = client.get("/api/insights").json()
+            if not s["running"]:
+                return s
+            threading.Event().wait(0.05)
+        self.fail("overview never finished")
+
+    def test_overview_runs_locked_down_and_is_stored(self):
+        self.seed()
+        home = self.fake({"type": "result", "is_error": False, "result": "## Overview\nFine."})
+        client = TestClient(app)
+        self.assertIsNone(client.get("/api/insights").json()["text"])
+        s = self.run_once(client)
+        self.assertTrue(s["ok"])
+        self.assertEqual(s["text"], "## Overview\nFine.")
+        call = json.loads((home / "call.json").read_text())
+        argv = call["argv"]
+        self.assertEqual(argv[argv.index("--tools") + 1], "")
+        self.assertEqual(argv[argv.index("--setting-sources") + 1], "")
+        self.assertIn("--strict-mcp-config", argv)
+        self.assertIn("--no-session-persistence", argv)
+        self.assertNotIn("GARMIN_API_KEY", call["env"])
+        self.assertEqual(call["cwd_files"], [])
+        self.assertNotIn(PRIVATE_NAME, call["stdin"])
+        self.assertNotIn('"samples"', call["stdin"])
+        self.assertIn('"workouts"', call["stdin"])
+
+    def test_error_keeps_the_last_good_overview(self):
+        self.seed()
+        self.fake({"type": "result", "is_error": False, "result": "Good one."})
+        client = TestClient(app)
+        self.run_once(client)
+        self.fake({"type": "result", "is_error": True, "result": "Invalid API key · Please run /login"})
+        s = self.run_once(client)
+        self.assertFalse(s["ok"])
+        self.assertIn("logged in", s["error"])
+        self.assertEqual(s["text"], "Good one.")

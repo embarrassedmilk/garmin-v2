@@ -35,6 +35,16 @@ sudo tailscale serve --bg 8000           # never funnel: the dashboard has no lo
 install only) and installs the push hook. It needs passwordless sudo, which Raspberry Pi OS gives
 the first user.
 
+For the Coach panel, install Claude Code as the same user and log in once with your Claude account
+(no API key). On a Pi with no screen, `claude` shows a URL to open on the Mac and a code to paste back:
+```sh
+curl -fsSL https://claude.ai/install.sh | bash   # installs ~/.local/bin/claude
+claude                                           # log in, then /exit
+claude -p "Say hi"                               # should print a reply
+```
+If the login keeps expiring, `claude setup-token` makes a long-lived token to put in `.env` as
+`CLAUDE_CODE_OAUTH_TOKEN`.
+
 Then, on the Mac, stop using the local copy (`tailscale serve reset`), or the two databases drift
 apart. The phone's address changes to the Pi's Tailscale name, so re-add the home-screen app.
 

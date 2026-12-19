@@ -9,7 +9,7 @@ const barRow = (label, share, value) => `<div class="zone"><span>${label}</span>
 const STALE_MS = 36 * 3600 * 1000, WORKOUT_PAGE = 25;
 const PRESET_TAGS = ['alcohol', 'late meal', 'late caffeine', 'illness', 'travel'];
 const todayIso = () => new Date().toLocaleDateString('en-CA');  // YYYY-MM-DD, local
-let charts = [], popCharts = [], popMap = null, DAILY = [], ACTS = [], TAGS = { days: {}, known: [] }, workoutTab = 'all', workoutsShown = WORKOUT_PAGE, tagDay = todayIso();
+let charts = [], popCharts = [], popMap = null, DAILY = [], ACTS = [], TAGS = { days: {}, known: [] }, workoutTab = 'all', workoutsShown = WORKOUT_PAGE, tagDay = todayIso(), COACH = {};
 
 // On touch screens a chart's tooltip stays up after a tap and can cover the chart: a tap anywhere else, or on the same day again, hides it
 let tipTap = null;
@@ -36,7 +36,7 @@ function say(t) { const m = $('#msg'); m.hidden = !t; m.textContent = t || '' }
 
 async function load() {
     const days = +$('#range').value;
-    [DAILY, ACTS, TAGS] = await Promise.all([api('/api/daily?days=' + days), api('/api/activities'), api('/api/tags')]);
+    [DAILY, ACTS, TAGS, COACH] = await Promise.all([api('/api/daily?days=' + days), api('/api/activities'), api('/api/tags'), api('/api/insights')]);
     const st = await api('/api/status');
     const okAt = st && st.last_ok_at && new Date(st.last_ok_at), okText = okAt && okAt.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
     $('#synced').textContent = okAt ? 'Synced ' + okText : 'Not synced yet';
@@ -45,6 +45,46 @@ async function load() {
     if (st && st.errors.length) notes.push('Some data could not be synced: ' + st.errors.join(' | '));
     say(notes.join(' '));
     render();
+    if (COACH.running) pollCoach();
+}
+
+// Coach: an overview of the last 28 days, written on demand by Claude Code on the Pi (backend/insights.py).
+// The reply is plain text with "## " headings, "- " bullets and **bold**; everything else is escaped.
+function coachText(t) {
+    const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    let html = '', list = false;
+    for (const raw of t.split('\n')) {
+        const l = raw.trim(), li = /^[-*] /.test(l);
+        if (list && !li) { html += '</ul>'; list = false }
+        if (!l) continue;
+        if (li) { if (!list) { html += '<ul>'; list = true } html += `<li>${inline(l.slice(2))}</li>` }
+        else if (l.startsWith('#')) html += `<h4>${inline(l.replace(/^#+\s*/, ''))}</h4>`;
+        else html += `<p>${inline(l)}</p>`;
+    }
+    return html + (list ? '</ul>' : '');
+}
+function coachBodyHtml() {
+    const c = COACH, when = s => new Date(s).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    const btn = c.running ? '<button id="coach-go" disabled>Writing… (up to 3 minutes)</button>'
+        : `<button id="coach-go">${c.text ? 'Regenerate' : 'Write overview'}</button>`;
+    const failed = c.ok === false && !c.running ? `<p class="coach-err">Last attempt failed (${when(c.generated_at)}): ${esc(c.error)}</p>` : '';
+    return `<div class="tagbar">${btn}${c.text_at ? `<span class="none">Written ${when(c.text_at)}</span>` : ''}</div>${failed}
+  ${c.text ? `<div class="coach-text">${coachText(c.text)}</div>` : ''}`;
+}
+let coachTimer = null;
+function pollCoach() {
+    clearTimeout(coachTimer);
+    coachTimer = setTimeout(async () => {
+        try { COACH = await api('/api/insights') } catch (err) { say('Coach: ' + err.message); return }
+        document.querySelectorAll('#coach-body').forEach(b => { b.innerHTML = coachBodyHtml() });
+        if (COACH.running) pollCoach();
+    }, 4000);
+}
+async function startCoach() {
+    try { COACH = await api('/api/insights', { method: 'POST' }) }
+    catch (err) { COACH = await api('/api/insights') }  // 409: one is already being written
+    document.querySelectorAll('#coach-body').forEach(b => { b.innerHTML = coachBodyHtml() });
+    if (COACH.running) pollCoach();
 }
 
 const typeKey = a => a.type || 'other';
@@ -197,6 +237,7 @@ function fill(app, view, list) {
     <div class="stat"${stressDay ? ` data-stress="${stressDay}"` : ''}>${stressDay ? '<button class="link"><small>Average stress</small></button>' : '<small>Average stress</small>'}<b>${num(t.stress_avg ?? last('stress_avg'))}</b><em>/ 100</em></div>
     <div class="stat"><small>Body battery now</small><b>${num(t.bb_latest ?? last('bb_latest'))}</b><em>${num(t.bb_min)}–${num(t.bb_max)} today</em></div>
   </div>
+  <section id="coach"><h3>Coach</h3><p>An overview of the last 28 days and suggestions for the coming week, written on request by Claude on the Pi from the same data as the export. It can be wrong, and it isn't medical advice.</p><div id="coach-body">${coachBodyHtml()}</div></section>
   <section id="tags">${tagsHtml()}</section>
   <section><h3>Sleep</h3><p>Hours per stage, and Garmin's overall score.</p><div class="chart"><canvas id="c1"></canvas></div></section>
   <section><h3>Resting heart rate and HRV</h3><p>Resting heart rate (left axis) and HRV (right axis). The shaded band is Garmin's balanced HRV range, worked out from your own recent weeks; it's missing for nights before Garmin had enough data. Garmin's HRV status compares the solid 7-day average with the band, not single nights (dotted), so one low night can sit below the band while the status stays balanced.</p><div class="chart"><canvas id="c2"></canvas></div></section>
@@ -474,6 +515,7 @@ function redrawWorkouts() {  // keeps the type chips' sideways scroll, which a f
 
 $('#app').onclick = e => {
     const tr = e.target.closest('[data-run]'), s = e.target.closest('[data-stress]'), tab = e.target.closest('[data-tab]');
+    if (e.target.closest('#coach-go')) startCoach().catch(err => say('Coach: ' + err.message));
     if (e.target.closest('[data-more]')) { workoutsShown += WORKOUT_PAGE; redrawWorkouts() }
     if (tab) {
         workoutTab = tab.dataset.tab; workoutsShown = WORKOUT_PAGE;

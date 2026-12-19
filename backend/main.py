@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import db
+from . import db, insights
 from .export import build_export, run_fields, sample_fields
 from .samples import SAMPLE_DAYS
 from .sync import run_sync
@@ -120,6 +120,20 @@ def export(days: int = 28, sample_days: int = SAMPLE_DAYS):
     """Download a compact, identifier-free JSON summary to attach to an AI chat."""
     name = f"garmin-export-{date.today().isoformat()}.json"
     return JSONResponse(build_export(days, sample_days), headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/insights")
+def get_insights():
+    """The last coach overview (or error) and whether a new one is being written."""
+    return insights.status()
+
+
+@app.post("/api/insights", status_code=202)
+def new_insights():
+    """Ask Claude Code on this machine for a new overview. Takes up to a few minutes: poll GET /api/insights."""
+    if not insights.start():
+        raise HTTPException(409, "An overview is already being written.")
+    return insights.status()
 
 
 class Frontend(StaticFiles):

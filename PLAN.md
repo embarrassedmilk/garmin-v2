@@ -15,7 +15,7 @@ Status as of 2026-11-03: dashboard v1 works locally, with data from 2026-10-15 o
 Garmin Personal API -> sync.py -> SQLite -> FastAPI -> local dashboard
                                       |
                                       +-> /api/export (identifier-free JSON, for attaching to an AI chat)
-                                      +-> insights.py (planned): stats computed in code -> Gemini or Claude -> narrative
+                                      +-> insights.py: export JSON -> Claude Code on the Pi (headless, no tools) -> narrative
 ```
 
 ## Known facts about the Garmin Personal API
@@ -73,9 +73,10 @@ Automate only once there are 6 to 8 weeks of data (around 2026-11-26 to 2026-12-
 - [x] Export: `hrv_status`, `hrv_5min_high_ms`, `hrv_baseline_low_ms`, `hrv_baseline_high_ms` on daily entries (5-minute readings not exported)
 - [x] Run pop-up: heart rate over time (HR, pace, cadence) with flagged stretches shaded; Heart rate sensor tile with artifact counts
 - [x] Export: per-run `hr_source`, `hr_anomalies` (spike, cadence lock, sudden drop, linked into episodes), and 10 s `samples` for runs in the last 14 days (`run_samples` table, `backend/samples.py`)
-- [ ] `backend/insights.py`: code computes stats, model writes narrative; provider switch `gemini` | `anthropic`, same prompt
-- [ ] Prompt rules: state confidence and sample size, flag thin data, no causal claims, no medical advice
-- [ ] Cache result; "regenerate" button; insights panel in the UI
+- [x] `backend/insights.py`: code computes stats (the export), Claude Code on the Pi writes the narrative with the subscription login, no API key
+- [ ] Provider switch (`gemini` | `anthropic` API) with the same prompt, if comparing outputs is still wanted
+- [x] Prompt rules: state confidence and sample size, flag thin data, no causal claims, no medical advice
+- [x] Cache result (`meta`); Write overview / Regenerate button; Coach panel on Graphs, on demand only
 - [ ] Decide which insights are worth automating (from the manual route)
 
 ### 6. Polish
@@ -117,3 +118,4 @@ Unsorted ideas, often added from the phone. Move them into a phase when picked u
 - 2026-11-14: added run time series to the export to check HR spikes and sensor glitches. Each run's records (HR, cadence, speed, altitude, about one per second, no position) are stored in `run_samples` at sync; the export resamples them to 10 s for runs in the last 14 days and flags spikes and cadence lock on every run. All runs so far are wrist HR. 14-day export went from 26,521 to 84,350 bytes. On 2026-11-14, the two HR peaks near 170 (10.7 and 11.4 km) are flagged as cadence lock; the 2026-10-18 jump (a 22 s pause at 7.37 km, then a manual lap at 7.44 km) is a step up across a pause and a gradual climb, which neither rule flags.
 - 2026-11-14: refined `hr_anomalies`: no spike flags in the first 120 s or within 90 s after a gap, new `sudden_drop` type (HR down 12 bpm in 20 s at a steady pace, with `low_hr`), and `episode` numbers linking a spike or cadence lock to a drop within 5 minutes without a gap. On 2026-11-14 this leaves two episodes (around 59 and 79 min) and an unlinked spike plus cadence lock before the pause at 4590 s.
 - 2026-11-15: run pop-up shows heart rate over time from the stored samples (`GET /api/activities/{id}/samples`), with flagged stretches shaded and listed, and a Heart rate sensor tile (source, likely artifacts, other flags; removed the same day as noise). Max HR is marked when it falls in a flagged stretch.
+- 2026-12-19: built the Coach panel. `POST /api/insights` runs `claude -p` on the Pi in the background (subscription login, no API key) with the 28-day export minus the 10 s samples on stdin; `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`, `--no-session-persistence`, an empty temporary folder and an environment without the `.env` keys, so it can only write text. The prompt is fixed in the backend. On demand only, not after the sync.
