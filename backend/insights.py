@@ -201,7 +201,7 @@ def _run():
         result = {"ok": True, **_generate()}
     except Exception as e:
         result = {"ok": False, "error": str(e)}
-    result["generated_at"] = datetime.now().isoformat(timespec="seconds")
+    result["generated_at"] = datetime.now().isoformat(timespec="milliseconds")  # the history key: no two alike
     try:
         with db.connect() as c:
             if not result["ok"]:  # keep the last good overview next to the error
@@ -209,7 +209,7 @@ def _run():
                 result = {**{k: last[k] for k in ("text", "days", "text_at") if k in last}, **result}
             else:
                 result["text_at"] = result["generated_at"]
-                c.execute("INSERT OR REPLACE INTO insights VALUES (?, ?)", (result["text_at"], result["text"]))
+                c.execute("INSERT INTO insights VALUES (?, ?)", (result["text_at"], result["text"]))
             db.set_meta(c, META_KEY, json.dumps(result))
     finally:
         _running_since = None
