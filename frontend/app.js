@@ -68,8 +68,9 @@ function coachBodyHtml() {
     const btn = c.running ? '<button id="coach-go" disabled>Writing… (up to 3 minutes)</button>'
         : `<button id="coach-go">${c.text ? 'Regenerate' : 'Write overview'}</button>`;
     const failed = c.ok === false && !c.running ? `<p class="coach-err">Last attempt failed (${when(c.generated_at)}): ${esc(c.error)}</p>` : '';
+    const older = (c.history || []).map(h => `<details><summary>${when(h.text_at)}</summary><div class="coach-text">${coachText(h.text)}</div></details>`).join('');
     return `<div class="tagbar">${btn}${c.text_at ? `<span class="none">Written ${when(c.text_at)}</span>` : ''}</div>${failed}
-  ${c.text ? `<div class="coach-text">${coachText(c.text)}</div>` : ''}`;
+  ${c.text ? `<div class="coach-text">${coachText(c.text)}</div>` : ''}${older ? `<h4>Earlier overviews</h4><div class="coach-old">${older}</div>` : ''}`;
 }
 let coachTimer = null;
 function pollCoach() {
@@ -237,7 +238,7 @@ function fill(app, view, list) {
     <div class="stat"${stressDay ? ` data-stress="${stressDay}"` : ''}>${stressDay ? '<button class="link"><small>Average stress</small></button>' : '<small>Average stress</small>'}<b>${num(t.stress_avg ?? last('stress_avg'))}</b><em>/ 100</em></div>
     <div class="stat"><small>Body battery now</small><b>${num(t.bb_latest ?? last('bb_latest'))}</b><em>${num(t.bb_min)}–${num(t.bb_max)} today</em></div>
   </div>
-  <section id="coach"><h3>Coach</h3><p>An overview of the last 28 days and suggestions for the coming week, written on request by Claude on the Pi from the same data as the export. It can be wrong, and it isn't medical advice.</p><div id="coach-body">${coachBodyHtml()}</div></section>
+  <section id="coach"><h3>Coach</h3><p>How you're doing against your marathon plan, recovery, and what to do this week, written on request by Claude on the Pi from the same data as the export. It reads its last few overviews, so it can follow up on them. It can be wrong, and it isn't medical advice.</p><div id="coach-body">${coachBodyHtml()}</div></section>
   <section id="tags">${tagsHtml()}</section>
   <section><h3>Sleep</h3><p>Hours per stage, and Garmin's overall score.</p><div class="chart"><canvas id="c1"></canvas></div></section>
   <section><h3>Resting heart rate and HRV</h3><p>Resting heart rate (left axis) and HRV (right axis). The shaded band is Garmin's balanced HRV range, worked out from your own recent weeks; it's missing for nights before Garmin had enough data. Garmin's HRV status compares the solid 7-day average with the band, not single nights (dotted), so one low night can sit below the band while the status stays balanced.</p><div class="chart"><canvas id="c2"></canvas></div></section>

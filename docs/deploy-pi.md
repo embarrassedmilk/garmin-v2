@@ -45,6 +45,12 @@ claude -p "Say hi"                               # should print a reply
 If the login keeps expiring, `claude setup-token` makes a long-lived token to put in `.env` as
 `CLAUDE_CODE_OAUTH_TOKEN`.
 
+The Coach reads the training plan from `coach-plan.md` in the database's folder (it holds personal
+details, so it isn't in git). It starts with front matter giving `plan_start` (a Monday) and `race_date`:
+```sh
+scp data/coach-plan.md <pi>:<db-folder>/
+```
+
 Then, on the Mac, stop using the local copy (`tailscale serve reset`), or the two databases drift
 apart. The phone's address changes to the Pi's Tailscale name, so re-add the home-screen app.
 

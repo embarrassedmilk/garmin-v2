@@ -1037,3 +1037,18 @@ section h4 {
 section p.coach-err {
     color: var(--heart)
 }
+
+.coach-old details {
+    border-top: 1px solid var(--line);
+    padding: 6px 0
+}
+
+.coach-old summary {
+    cursor: pointer;
+    color: var(--mute);
+    font-size: .9rem
+}
+
+.coach-old .coach-text {
+    margin-top: 8px
+}

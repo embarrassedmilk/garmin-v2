@@ -999,3 +999,41 @@ class InsightsTest(TempDbCase):
         self.assertFalse(s["ok"])
         self.assertIn("logged in", s["error"])
         self.assertEqual(s["text"], "Good one.")
+
+    def test_overviews_are_kept_and_sent_back(self):
+        self.seed()
+        home = self.fake({"type": "result", "is_error": False, "result": "First."})
+        client = TestClient(app)
+        self.run_once(client)
+        home = self.fake({"type": "result", "is_error": False, "result": "Second."})
+        s = self.run_once(client)
+        self.assertEqual(s["text"], "Second.")
+        self.assertEqual([h["text"] for h in s["history"]], ["First."])
+        sent = json.loads(json.loads((home / "call.json").read_text())["stdin"])
+        self.assertEqual([p["text"] for p in sent["previous_overviews"]], ["First."])
+        self.assertNotIn("training_plan", sent)
+
+    def test_plan_and_progress_are_sent(self):
+        from backend import insights
+        start = TODAY - timedelta(days=TODAY.weekday() + 7)  # Monday of last week: week 1 complete, week 2 running
+        (db.DB_PATH.parent / "coach-plan.md").write_text(
+            f"---\nplan_start: {start}\nrace_date: {start + timedelta(weeks=20)}\n---\n# Plan\nLong runs on Sunday.\n")
+        c = db.connect()
+        for i, (day, typ, km) in enumerate([(start + timedelta(days=2), "running", 10), (start + timedelta(days=6), "running", 16),
+                                            (start + timedelta(days=3), "hiit", 0), (start - timedelta(days=3), "running", 12)]):
+            db.upsert(c, "activities", "id", {"id": 10 + i, "start_local": f"{day} 08:00:00", "type": typ, "name": PRIVATE_NAME,
+                                              "distance_m": km * 1000, "duration_s": km * 400 or 1800, "avg_hr": 140})
+        c.commit()
+        sent = insights.build_input()
+        self.assertEqual(sent["training_plan"], "# Plan\nLong runs on Sunday.")
+        p = sent["plan_progress"]
+        self.assertEqual(p["current_week"], 2)
+        self.assertEqual(p["days_to_race"], (start + timedelta(weeks=20) - TODAY).days)
+        weeks = {w["week"]: w for w in p["weeks"]}
+        self.assertEqual(sorted(weeks), [-3, -2, -1, 0, 1, 2])
+        self.assertEqual((weeks[1]["runs"], weeks[1]["run_km"], weeks[1]["long_run_km"], weeks[1]["other_workouts"]), (2, 26, 16, 1))
+        self.assertTrue(weeks[1]["complete"])
+        self.assertFalse(weeks[2]["complete"])
+        self.assertEqual(weeks[0]["run_km"], 12)
+        self.assertEqual(p["runs"][0]["pace_min_per_km"], 6.67)
+        self.assertNotIn(PRIVATE_NAME, json.dumps(sent))
