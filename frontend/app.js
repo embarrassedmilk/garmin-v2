@@ -29,7 +29,10 @@ Chart.register({ id: 'tapToHideTip', afterEvent(c, args) {
   if (act.length && act[0].index === tipTap.i) { hideChartTip(c); args.changed = true }
   tipTap = null;
 } });
-const viewNow = () => location.hash === '#workouts' ? 'workouts' : 'graphs';  // in the URL, so a reload keeps the view
+// Views in tab order, which is also the swipe order. The view is in the URL (#workouts, #coach), so a reload keeps it.
+const VIEWS = ['graphs', 'workouts', 'coach'];
+const viewNow = () => VIEWS.find(v => '#' + v === location.hash) || 'graphs';
+const viewUrl = v => v === 'graphs' ? location.pathname : '#' + v;
 
 async function api(p, o) { const r = await fetch(p, o); if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m } catch { } throw new Error(m) } return r.json() }
 function say(t) { const m = $('#msg'); m.hidden = !t; m.textContent = t || '' }
@@ -223,12 +226,13 @@ function placeInk(from = viewNow(), to = from, p = 0, ms = 0) {
 function markView(view) {
     document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view));
     placeInk(view);
-    ['#range', '#export', '#sync'].forEach(s => { $(s).hidden = view === 'workouts' });  // graphs-only controls; the header keeps its height
+    ['#range', '#export', '#sync'].forEach(s => { $(s).hidden = view !== 'graphs' });  // graphs-only controls; the header keeps its height
 }
 
 // Builds a view into app, adding its charts to list: the page itself, or the next view sliding in during a swipe.
 function fill(app, view, list) {
     if (view === 'workouts') { app.innerHTML = `<section id="workouts">${workoutsHtml()}</section>`; return }
+    if (view === 'coach') { app.innerHTML = `<section id="coach"><p>How you're doing against your marathon plan, recovery, and what to do this week, written on request by Claude on the Pi from the same data as the export. It reads its last few overviews, so it can follow up on them. It can be wrong, and it isn't medical advice.</p><div id="coach-body">${coachBodyHtml()}</div>${coachNotesHtml()}</section>`; return }
     if (!DAILY.length) { app.innerHTML = '<div class="empty">No data yet. Select <b>Sync now</b> to load the last 28 days from Garmin.</div>'; return }
     const L = [...DAILY].reverse(), last = k => (L.find(r => r[k] != null) || {})[k];
     const sl = L.find(r => r.sleep_s != null) || {}, tot = (sl.deep_s || 0) + (sl.light_s || 0) + (sl.rem_s || 0) + (sl.awake_s || 0) || 1;
@@ -246,7 +250,6 @@ function fill(app, view, list) {
     <div class="stat"${stressDay ? ` data-stress="${stressDay}"` : ''}>${stressDay ? '<button class="link"><small>Average stress</small></button>' : '<small>Average stress</small>'}<b>${num(t.stress_avg ?? last('stress_avg'))}</b><em>/ 100</em></div>
     <div class="stat"><small>Body battery now</small><b>${num(t.bb_latest ?? last('bb_latest'))}</b><em>${num(t.bb_min)}–${num(t.bb_max)} today</em></div>
   </div>
-  <section id="coach"><h3>Coach</h3><p>How you're doing against your marathon plan, recovery, and what to do this week, written on request by Claude on the Pi from the same data as the export. It reads its last few overviews, so it can follow up on them. It can be wrong, and it isn't medical advice.</p><div id="coach-body">${coachBodyHtml()}</div>${coachNotesHtml()}</section>
   <section id="tags">${tagsHtml()}</section>
   <section><h3>Sleep</h3><p>Hours per stage, and Garmin's overall score.</p><div class="chart"><canvas id="c1"></canvas></div></section>
   <section><h3>Resting heart rate and HRV</h3><p>Resting heart rate (left axis) and HRV (right axis). The shaded band is Garmin's balanced HRV range, worked out from your own recent weeks; it's missing for nights before Garmin had enough data. Garmin's HRV status compares the solid 7-day average with the band, not single nights (dotted), so one low night can sit below the band while the status stays balanced.</p><div class="chart"><canvas id="c2"></canvas></div></section>
@@ -576,18 +579,18 @@ $('#export').onclick = async () => {
     }
 };
 function showView(v) {
-    if (v !== viewNow()) history.replaceState(null, '', v === 'workouts' ? '#workouts' : location.pathname);
+    if (v !== viewNow()) history.replaceState(null, '', viewUrl(v));
     render(); scrollTo(0, 0);
 }
 document.querySelector('nav.views').onclick = e => { const b = e.target.closest('[data-view]'); if (b) showView(b.dataset.view) };
-// Swipe left for Workouts, right for Graphs: the other view slides in over the current one, following the finger,
+// Swipe left for the next view in tab order, right for the previous one: the other view slides in over the current one, following the finger,
 // while the current one moves a little the same way. Not from charts, the map, sideways-scrolling rows or the screen
 // edges (Android's back gesture).
 {
     const app = $('#app'), still = matchMedia('(prefers-reduced-motion: reduce)');
     let sx = null, sy = 0, dx = 0, lock = null, last = [], peek = null;  // lock: null until the gesture's direction is known, then 'x' or 'y'
     const scrollsSideways = el => { for (; el && el !== document.body; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; return false };
-    const target = d => d < 0 ? 'workouts' : 'graphs';
+    const target = d => VIEWS[Math.min(Math.max(VIEWS.indexOf(viewNow()) + (d < 0 ? 1 : -1), 0), VIEWS.length - 1)];  // the current view at either end
     const slide = (el, x, ms) => new Promise(done => {
         el.style.transition = ms ? `transform ${ms}ms cubic-bezier(.2,.7,.3,1)` : 'none';
         el.style.transform = x ? `translateX(${x}px)` : '';
@@ -595,8 +598,8 @@ document.querySelector('nav.views').onclick = e => { const b = e.target.closest(
         let t; const end = () => { clearTimeout(t); el.removeEventListener('transitionend', end); done() };
         el.addEventListener('transitionend', end); t = setTimeout(end, ms + 50);
     });
-    // The Range, Export and Sync controls belong to Graphs. On the phone they have a row of their own, which Workouts
-    // doesn't have, so they move with the Graphs view as if part of it.
+    // The Range, Export and Sync controls belong to Graphs. On the phone they have a row of their own, which the other
+    // views don't have, so they move with the Graphs view as if part of it.
     const ctrls = ['#range', '#export', '#sync'].map(s => $(s));
     // The next view, built once per swipe and pinned to the screen. It covers everything from the higher of the two
     // views' tops (or the top of the screen, if that has scrolled away) and puts its content, plus a copy of the
@@ -620,7 +623,7 @@ document.querySelector('nav.views').onclick = e => { const b = e.target.closest(
             c.removeAttribute('id'); c.hidden = false; c.value = ctrls[i].value;
             Object.assign(c.style, { position: 'absolute', margin: 0, boxSizing: 'border-box', left: b.left + 'px', top: b.top + shift + 'px', width: b.width + 'px', height: b.height + 'px' });
         });
-        peek.view = v; peek.side = v === 'workouts' ? 1 : -1; peek.charts = [];
+        peek.view = v; peek.side = VIEWS.indexOf(v) > VIEWS.indexOf(viewNow()) ? 1 : -1; peek.charts = [];
         slide(peek, peek.side * innerWidth);
         fill(inner, v, peek.charts);
     };
@@ -662,7 +665,7 @@ document.querySelector('nav.views').onclick = e => { const b = e.target.closest(
         markView(p.view); const keep = Math.min(scrollY, app.offsetTop);
         charts.forEach(c => c.destroy()); charts = p.charts; p.charts = [];
         app.replaceChildren(...p.firstChild.childNodes); slide(app, 0);
-        history.replaceState(null, '', p.view === 'workouts' ? '#workouts' : location.pathname);
+        history.replaceState(null, '', viewUrl(p.view));
         closePeek(); scrollTo(0, keep);
     };
     addEventListener('touchend', finish);

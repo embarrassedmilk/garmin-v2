@@ -354,7 +354,7 @@ th {
     position: relative
 }
 
-/* Graphs and Workouts share one underline, which a swipe moves across (placeInk in app.js) */
+/* The view tabs share one underline, which a swipe moves across (placeInk in app.js) */
 .tabs.views button[aria-pressed="true"] {
     border-bottom-color: transparent
 }
@@ -512,7 +512,9 @@ button.wcard {
 }
 
 #app>#workouts:first-child,
-.peek-view>#workouts:first-child {
+.peek-view>#workouts:first-child,
+#app>#coach:first-child,
+.peek-view>#coach:first-child {
     padding-top: 0  /* the view tabs above already leave room */
 }
 
