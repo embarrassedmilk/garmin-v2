@@ -72,6 +72,14 @@ function coachBodyHtml() {
     return `<div class="tagbar">${btn}${c.text_at ? `<span class="none">Written ${when(c.text_at)}</span>` : ''}</div>${failed}
   ${c.text ? `<div class="coach-text">${coachText(c.text)}</div>` : ''}${older ? `<h4>Earlier overviews</h4><div class="coach-old">${older}</div>` : ''}`;
 }
+// Kept apart from #coach-body, which polling redraws, so a half-written note survives.
+function coachNotesHtml() {
+    const at = COACH.notes_at ? ` · updated ${day(COACH.notes_at.slice(0, 10))}` : '';
+    return `<details class="coach-notes"${COACH.notes ? '' : ' open'}><summary>Notes for the coach<span class="none">${at}</span></summary>
+  <p>Things the watch can't see that hold for a while: a moved long run, a niggle, new shoes, how you want the feedback. Sent with every overview, not in the export. Leave out names and places.</p>
+  <form id="coach-notes-form"><textarea id="coach-notes" maxlength="2000" rows="4" aria-label="Notes for the coach">${esc(COACH.notes || '')}</textarea>
+  <div class="tagbar"><button>Save notes</button><span class="none" id="coach-notes-msg"></span></div></form></details>`;
+}
 let coachTimer = null;
 function pollCoach() {
     clearTimeout(coachTimer);
@@ -238,7 +246,7 @@ function fill(app, view, list) {
     <div class="stat"${stressDay ? ` data-stress="${stressDay}"` : ''}>${stressDay ? '<button class="link"><small>Average stress</small></button>' : '<small>Average stress</small>'}<b>${num(t.stress_avg ?? last('stress_avg'))}</b><em>/ 100</em></div>
     <div class="stat"><small>Body battery now</small><b>${num(t.bb_latest ?? last('bb_latest'))}</b><em>${num(t.bb_min)}–${num(t.bb_max)} today</em></div>
   </div>
-  <section id="coach"><h3>Coach</h3><p>How you're doing against your marathon plan, recovery, and what to do this week, written on request by Claude on the Pi from the same data as the export. It reads its last few overviews, so it can follow up on them. It can be wrong, and it isn't medical advice.</p><div id="coach-body">${coachBodyHtml()}</div></section>
+  <section id="coach"><h3>Coach</h3><p>How you're doing against your marathon plan, recovery, and what to do this week, written on request by Claude on the Pi from the same data as the export. It reads its last few overviews, so it can follow up on them. It can be wrong, and it isn't medical advice.</p><div id="coach-body">${coachBodyHtml()}</div>${coachNotesHtml()}</section>
   <section id="tags">${tagsHtml()}</section>
   <section><h3>Sleep</h3><p>Hours per stage, and Garmin's overall score.</p><div class="chart"><canvas id="c1"></canvas></div></section>
   <section><h3>Resting heart rate and HRV</h3><p>Resting heart rate (left axis) and HRV (right axis). The shaded band is Garmin's balanced HRV range, worked out from your own recent weeks; it's missing for nights before Garmin had enough data. Garmin's HRV status compares the solid 7-day average with the band, not single nights (dotted), so one low night can sit below the band while the status stays balanced.</p><div class="chart"><canvas id="c2"></canvas></div></section>
@@ -541,6 +549,13 @@ $('#app').onchange = e => {
 };
 $('#app').onsubmit = e => {
     e.preventDefault();
+    if (e.target.id === 'coach-notes-form') {
+        const msg = e.target.querySelector('#coach-notes-msg');
+        api('/api/insights/notes', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes: e.target.querySelector('#coach-notes').value }) })
+            .then(r => { COACH = { ...COACH, notes: r.notes, notes_at: r.notes_at }; msg.textContent = 'Saved. Used from the next overview.' })
+            .catch(err => { msg.textContent = 'Not saved: ' + err.message });
+        return;
+    }
     const v = $('#tag-new').value.trim();
     if (v) saveTags([...(TAGS.days[tagDay] || []), v], '#tag-new').catch(err => say(err.message));
 };

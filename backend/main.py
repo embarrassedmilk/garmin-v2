@@ -23,6 +23,10 @@ class DayTags(BaseModel):
     tags: list[str]
 
 
+class CoachNotes(BaseModel):
+    notes: str
+
+
 @app.get("/api/daily")
 def daily(days: int = 28):
     with db.connect() as c:
@@ -134,6 +138,15 @@ def new_insights():
     if not insights.start():
         raise HTTPException(409, "An overview is already being written.")
     return insights.status()
+
+
+@app.put("/api/insights/notes")
+def coach_notes(body: CoachNotes):
+    """Replace my standing notes for the coach. Sent with every overview; not in the export."""
+    try:
+        return insights.set_notes(body.notes)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
 
 
 class Frontend(StaticFiles):

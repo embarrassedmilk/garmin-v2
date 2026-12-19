@@ -102,7 +102,8 @@ h1 {
 
 button,
 select,
-input {
+input,
+textarea {
     font: inherit;
     color: var(--ink);
     background: transparent;
@@ -120,7 +121,8 @@ input {
 
 button:focus-visible,
 select:focus-visible,
-input:focus-visible {
+input:focus-visible,
+textarea:focus-visible {
     outline: 2px solid var(--light);
     outline-offset: 2px
 }
@@ -1051,4 +1053,33 @@ section p.coach-err {
 
 .coach-old .coach-text {
     margin-top: 8px
+}
+
+.coach-notes {
+    margin-top: 16px
+}
+
+.coach-notes summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: .9rem
+}
+
+.coach-notes summary .none {
+    font-weight: 400
+}
+
+.coach-notes p {
+    margin: 6px 0 8px
+}
+
+.coach-notes textarea {
+    display: block;
+    width: 100%;
+    max-width: 70ch;
+    box-sizing: border-box;
+    cursor: text;
+    resize: vertical;
+    margin-bottom: 8px;
+    font-size: 16px  /* below 16 px, Chrome on Android zooms in on focus */
 }
