@@ -206,6 +206,18 @@ def sample_fields(series, recent: bool) -> dict:
     return {**({"samples": samples.export_samples(rs)} if recent else {}), "hr_anomalies": samples.hr_anomalies(rs)}
 
 
+def workout_entry(a: dict, series, recent: bool) -> dict:
+    """One workout as in the export's `workouts`, with samples if `recent`. Names omitted on purpose: they can
+    contain place names."""
+    return {
+        "date": a["start_local"][:10], "type": a["type"], "duration_min": _m(a["duration_s"]),
+        "distance_km": _r(a["distance_m"] and a["distance_m"] / 1000, 1), "avg_hr": a["avg_hr"], "max_hr": a["max_hr"],
+        "aerobic_te": _r(a["te_aerobic"]), "anaerobic_te": _r(a["te_anaerobic"]), "training_load": _r(a["training_load"], 0),
+        **(run_fields(a) if a["type"] in db.RUN_SUBTYPES else {}),
+        **(sample_fields(series, recent) if a["type"] in db.RUN_SUBTYPES else {}),
+    }
+
+
 def build_export(days: int = 28, sample_days: int = samples.SAMPLE_DAYS) -> dict:
     c = db.connect()
     rows = [dict(r) for r in reversed(c.execute("SELECT * FROM daily ORDER BY date DESC LIMIT ?", (days,)).fetchall())]
@@ -237,13 +249,7 @@ def build_export(days: int = 28, sample_days: int = samples.SAMPLE_DAYS) -> dict
         **({"tags": tags[r["date"]]} if r["date"] in tags else {}),
     } for r in rows]
 
-    workouts = [{
-        "date": a["start_local"][:10], "type": a["type"], "duration_min": _m(a["duration_s"]),
-        "distance_km": _r(a["distance_m"] and a["distance_m"] / 1000, 1), "avg_hr": a["avg_hr"], "max_hr": a["max_hr"],
-        "aerobic_te": _r(a["te_aerobic"]), "anaerobic_te": _r(a["te_anaerobic"]), "training_load": _r(a["training_load"], 0),
-        **(run_fields(a) if a["type"] in db.RUN_SUBTYPES else {}),
-        **(sample_fields(series.get(a["id"]), a["start_local"][:10] >= samples_from) if a["type"] in db.RUN_SUBTYPES else {}),
-    } for a in acts]  # names omitted on purpose: they can contain place names
+    workouts = [workout_entry(a, series.get(a["id"]), a["start_local"][:10] >= samples_from) for a in acts]
 
     done = [d for d in daily if not d["partial"]]
     nights = [d for d in daily if not d["partial"] or any(d[k] is not None for k in OVERNIGHT_KEYS)]

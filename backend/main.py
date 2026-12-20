@@ -135,9 +135,28 @@ def get_insights():
 @app.post("/api/insights", status_code=202)
 def new_insights():
     """Ask Claude Code on this machine for a new overview. Takes up to a few minutes: poll GET /api/insights."""
-    if not insights.start():
-        raise HTTPException(409, "An overview is already being written.")
+    busy = insights.start()
+    if busy:
+        raise HTTPException(409, busy)
     return insights.status()
+
+
+@app.get("/api/activities/{activity_id}/summary")
+def run_summary(activity_id: int):
+    """A run's stored Claude summary (or nulls), whether one is being written, and the last error."""
+    return insights.run_status(activity_id)
+
+
+@app.post("/api/activities/{activity_id}/summary", status_code=202)
+def new_run_summary(activity_id: int):
+    """Ask Claude Code for a new summary of one run, replacing the stored one. Poll GET .../summary."""
+    try:
+        busy = insights.start_run(activity_id)
+    except KeyError:
+        raise HTTPException(404, "No stored run with that id.")
+    if busy:
+        raise HTTPException(409, busy)
+    return insights.run_status(activity_id)
 
 
 @app.put("/api/insights/notes")

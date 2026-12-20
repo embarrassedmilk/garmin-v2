@@ -94,7 +94,7 @@ function pollCoach() {
 }
 async function startCoach() {
     try { COACH = await api('/api/insights', { method: 'POST' }) }
-    catch (err) { COACH = await api('/api/insights') }  // 409: one is already being written
+    catch (err) { COACH = await api('/api/insights'); if (!COACH.running) say('Coach: ' + err.message) }  // 409: Claude is busy
     document.querySelectorAll('#coach-body').forEach(b => { b.innerHTML = coachBodyHtml() });
     if (COACH.running) pollCoach();
 }
@@ -479,9 +479,32 @@ function drawRoute(points) {
     popMap.fitBounds(route.getBounds(), { padding: [16, 16] });
 }
 
+// A short Claude summary per run (backend/insights.py): stored once written, on request only.
+function runSummaryBody(id, s, err) {
+    const when = s.generated_at && new Date(s.generated_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    const btn = s.running ? '<button disabled>Writing… (a minute or two)</button>'
+        : `<button data-run-summary="${id}">${s.text ? 'Regenerate' : 'Write summary'}</button>`;
+    const fail = err || (!s.running && s.error && 'Last attempt failed: ' + s.error);
+    return `${s.text ? `<p class="run-summary">${esc(s.text)}</p>` : '<p>What went well and what could be better, compared with your earlier runs and their summaries, written by Claude on the Pi.</p>'}
+  ${fail ? `<p class="coach-err">${esc(fail)}</p>` : ''}<div class="tagbar">${btn}${when ? `<span class="none">Written ${when}</span>` : ''}</div>`;
+}
+let runSummaryTimer = null;
+function showRunSummary(id, s, err) {
+    const box = $(`#run-summary[data-id="${id}"]`);
+    if (!box) return;  // the pop-up was closed or moved on to something else
+    box.querySelector('.body').innerHTML = runSummaryBody(id, s, err);
+    clearTimeout(runSummaryTimer);
+    if (s.running) runSummaryTimer = setTimeout(() => api(`/api/activities/${id}/summary`).then(n => showRunSummary(id, n)).catch(e => showRunSummary(id, s, e.message)), 4000);
+}
+async function startRunSummary(id) {
+    try { showRunSummary(id, await api(`/api/activities/${id}/summary`, { method: 'POST' })) }
+    catch (err) { showRunSummary(id, await api(`/api/activities/${id}/summary`), err.message) }  // 409: Claude is busy
+}
+
 async function openRun(a) {
-    const [{ points }, hr] = await Promise.all([api(`/api/activities/${a.id}/route`),
-        api(`/api/activities/${a.id}/samples`).catch(() => ({ samples: null, hr_anomalies: null }))]);
+    const [{ points }, hr, summary] = await Promise.all([api(`/api/activities/${a.id}/route`),
+        api(`/api/activities/${a.id}/samples`).catch(() => ({ samples: null, hr_anomalies: null })),
+        api(`/api/activities/${a.id}/summary`).catch(() => ({}))]);
     const hasMap = points.length > 1 && window.L;  // no GPS (treadmill), not synced yet, or Leaflet didn't load
     const map = hasMap ? '<section><h3>Route</h3><div id="run-map" class="map"></div></section>' : '';
     const r = a.run, km = a.distance_m / 1000, S = hr.samples;
@@ -499,7 +522,8 @@ async function openRun(a) {
         ['Aerobic / anaerobic', a.te_aerobic != null && `${num(a.te_aerobic, 1)} / ${num(a.te_anaerobic, 1)}`], ['Training load', a.training_load != null && num(a.training_load)],
         [`Recovery at finish${info(RECOVERY_HELP)}`, r.recovery_hours_at_finish != null && num(r.recovery_hours_at_finish) + ' h'],
     ].filter(t => t[1]).map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
-    showPopup(esc(a.name || a.type), `${day(a.start_local.slice(0, 10))}, ${a.start_local.slice(11, 16)}`, `<div class="tiles">${tiles}</div>${map}${r.splits ? hrTimeSection(hr) : ''}${zoneRows(r)}${splitRows(r)}`);
+    showPopup(esc(a.name || a.type), `${day(a.start_local.slice(0, 10))}, ${a.start_local.slice(11, 16)}`, `<div class="tiles">${tiles}</div><section id="run-summary" data-id="${a.id}"><h3>Coach summary</h3><div class="body"></div></section>${map}${r.splits ? hrTimeSection(hr) : ''}${zoneRows(r)}${splitRows(r)}`);
+    showRunSummary(a.id, summary);
     if (hasMap) drawRoute(points);
     if (S && $('#run-time')) drawHrTime(hr);
     if (!$('#run-pace')) return;
@@ -512,6 +536,8 @@ async function openRun(a) {
 $('#pop').onclose = () => { pinPage(false); popCharts.forEach(c => c.destroy()); popCharts = []; popMap?.remove(); popMap = null };
 $('#pop').onclick = e => {
     if (e.target === e.currentTarget) e.currentTarget.close();
+    const rs = e.target.closest('[data-run-summary]');
+    if (rs) startRunSummary(rs.dataset.runSummary).catch(err => say(err.message));
     const night = e.target.closest('[data-night]');
     if (night) openSleep(night.dataset.night).then(() => ($(`#pop [aria-label="${night.getAttribute('aria-label')}"]:not(:disabled)`) || $('#pop [autofocus]')).focus()).catch(err => say(err.message));
 };

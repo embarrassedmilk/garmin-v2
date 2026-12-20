@@ -37,6 +37,8 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS tags (date TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (date, tag));"
     # Every Coach overview that succeeded (backend/insights.py); the latest few go back to Claude as its memory.
     "CREATE TABLE IF NOT EXISTS insights (generated_at TEXT PRIMARY KEY NOT NULL, text TEXT NOT NULL);"
+    # The latest Claude summary per run (what went well, what could be better); regenerating replaces it.
+    "CREATE TABLE IF NOT EXISTS run_summaries (id INTEGER PRIMARY KEY, generated_at TEXT NOT NULL, text TEXT NOT NULL);"
 )
 
 # Added after the first release, so existing databases need them too.

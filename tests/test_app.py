@@ -1054,3 +1054,61 @@ class InsightsTest(TempDbCase):
         self.run_once(client)
         sent = json.loads(json.loads((home / "call.json").read_text())["stdin"])
         self.assertNotIn("athlete_notes", sent)
+
+    def run_summary_once(self, client, run_id):
+        self.assertEqual(client.post(f"/api/activities/{run_id}/summary").status_code, 202)
+        for _ in range(200):
+            s = client.get(f"/api/activities/{run_id}/summary").json()
+            if not s["running"]:
+                return s
+            threading.Event().wait(0.05)
+        self.fail("summary never finished")
+
+    def test_run_summary_is_stored_and_sees_earlier_summaries(self):
+        self.seed()
+        c = db.connect()
+        earlier = (TODAY - timedelta(days=5)).isoformat()
+        db.upsert(c, "activities", "id", {"id": 2, "start_local": f"{earlier} 07:00:00", "type": "running", "name": PRIVATE_NAME,
+                                          "distance_m": 10000, "duration_s": 3600, "avg_hr": 150})
+        db.upsert(c, "activities", "id", {"id": 3, "start_local": f"{YESTERDAY} 18:00:00", "type": "hiit", "duration_s": 1800})
+        db.upsert(c, "daily", "date", {"date": YESTERDAY, "rhr": 52})
+        c.execute("INSERT INTO tags VALUES (?, ?)", (YESTERDAY, "late meal"))
+        c.commit()
+        client = TestClient(app)
+        self.assertEqual(client.get("/api/activities/1/summary").json()["text"], None)
+        self.assertEqual(client.post("/api/activities/3/summary").status_code, 404)  # not a run
+        self.assertEqual(client.post("/api/activities/99/summary").status_code, 404)
+        home = self.fake({"type": "result", "is_error": False, "result": "Too fast for an easy run."})
+        self.assertEqual(self.run_summary_once(client, 2)["text"], "Too fast for an easy run.")
+        home = self.fake({"type": "result", "is_error": False, "result": "Better: easier pace."})
+        s = self.run_summary_once(client, 1)
+        self.assertEqual((s["text"], s["error"]), ("Better: easier pace.", None))
+        call = json.loads((home / "call.json").read_text())
+        self.assertIn("one short paragraph", call["argv"][call["argv"].index("-p") + 1])
+        self.assertEqual(call["argv"][call["argv"].index("--tools") + 1], "")
+        sent = json.loads(call["stdin"])
+        self.assertEqual(sent["run"]["date"], YESTERDAY)
+        self.assertEqual([(r["date"], r.get("your_summary")) for r in sent["previous_runs"]], [(earlier, "Too fast for an easy run.")])
+        self.assertEqual(sent["morning_of_run"]["resting_hr"], 52)
+        self.assertEqual(sent["tags"], {YESTERDAY: ["late meal"]})
+        self.assertNotIn(PRIVATE_NAME, call["stdin"])
+        self.fake({"type": "result", "is_error": True, "result": "Overloaded"})
+        s = self.run_summary_once(client, 1)
+        self.assertEqual(s["text"], "Better: easier pace.")  # a failed regenerate keeps the stored summary
+        self.assertIn("Overloaded", s["error"])
+
+    def test_one_claude_call_at_a_time(self):
+        from backend import insights
+        self.seed()
+        self.assertTrue(insights._lock.acquire(blocking=False))
+        insights._job = {"kind": "run", "id": 1, "since": "now"}
+        try:
+            client = TestClient(app)
+            r = client.post("/api/insights")
+            self.assertEqual(r.status_code, 409)
+            self.assertIn("run summary", r.json()["detail"])
+            self.assertTrue(client.get("/api/activities/1/summary").json()["running"])
+            self.assertFalse(client.get("/api/insights").json()["running"])
+        finally:
+            insights._job = None
+            insights._lock.release()
