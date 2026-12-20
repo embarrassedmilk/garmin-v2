@@ -112,11 +112,13 @@ def sync(days: int = 28):
     if not _lock.acquire(blocking=False):
         raise HTTPException(409, "A sync is already running.")
     try:
-        return run_sync(days)
+        result = run_sync(days)
     except Exception as e:
         raise HTTPException(500, f"{type(e).__name__}: {e}")
     finally:
         _lock.release()
+    insights.start_missing()  # new runs get a Claude summary in the background; if Claude is busy, the next sync does it
+    return result
 
 
 @app.get("/api/export")

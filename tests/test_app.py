@@ -30,6 +30,10 @@ class TempDbCase(unittest.TestCase):
         patcher = patch.object(db, "DB_PATH", Path(tmp.name) / "test.db")
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Never the real Claude Code on this machine: tests that want Claude point CLAUDE_BIN at a fake.
+        env = patch.dict(os.environ, {"CLAUDE_BIN": str(Path(tmp.name) / "no-claude")})
+        env.start()
+        self.addCleanup(env.stop)
 
     def seed(self):
         c = db.connect()
@@ -1112,3 +1116,36 @@ class InsightsTest(TempDbCase):
         finally:
             insights._job = None
             insights._lock.release()
+
+    def add_runs(self):
+        c = db.connect()
+        for i, (days_ago, details) in enumerate([(3, "{}"), (9, "{}"), (6, None), (12, "{}")]):
+            db.upsert(c, "activities", "id", {"id": 20 + i, "start_local": f"{TODAY - timedelta(days=days_ago)} 07:00:00",
+                                              "type": "running", "distance_m": 8000, "duration_s": 2900, "run_details": details})
+        c.execute("INSERT INTO run_summaries VALUES (21, '2026-01-01T00:00:00', 'Already written.')")
+        c.commit()
+
+    def test_sync_summarises_runs_without_one_oldest_first(self):
+        from backend import insights
+        self.add_runs()
+        self.assertEqual(insights.missing_summaries(), [23, 20])  # 21 has one; 22's file isn't stored yet
+        self.fake({"type": "result", "is_error": False, "result": "New."})
+        client = TestClient(app)
+        with patch("backend.main.run_sync", return_value={"errors": []}):
+            self.assertEqual(client.post("/api/sync").json(), {"errors": []})
+        for _ in range(200):
+            if not insights._lock.locked():
+                break
+            threading.Event().wait(0.05)
+        texts = {i: client.get(f"/api/activities/{i}/summary").json()["text"] for i in (20, 21, 22, 23)}
+        self.assertEqual(texts, {20: "New.", 21: "Already written.", 22: None, 23: "New."})
+        self.assertEqual(insights.missing_summaries(), [])
+
+    def test_missing_summaries_stop_at_the_first_failure(self):
+        from backend import insights
+        self.add_runs()
+        self.fake({"type": "result", "is_error": True, "result": "Please run /login"})
+        r = insights.write_missing()
+        self.assertEqual(r["written"], 0)
+        self.assertIn("logged in", r["error"])
+        self.assertEqual(insights.missing_summaries(), [23, 20])  # the next sync tries again

@@ -123,3 +123,4 @@ Unsorted ideas, often added from the phone. Move them into a phase when picked u
 - 2026-12-19: Notes for the coach: one free-text box in the Coach panel for standing context (moved runs, niggles, kit, feedback preferences), sent with every overview, not exported.
 - 2026-12-19: moved the Coach out of Graphs into a third tab, after Workouts (swipe order Graphs, Workouts, Coach; `#coach` in the URL).
 - 2026-12-20: Coach summary per run in the run pop-up: one paragraph on what went well and what could be better, written on request, compared with the 10 runs before it and their stored summaries (`run_summaries` table). Overview and run summaries share one Claude call at a time.
+- 2026-12-20: backfilled summaries for all 19 runs, oldest first. From now on each sync (timer, CLI or button) writes summaries for runs that don't have one; the Coach overview stays on demand only.

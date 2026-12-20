@@ -310,6 +310,35 @@ def _run_summary(run_id: int):
     _run_errors.pop(run_id, None)
 
 
+def missing_summaries() -> list[int]:
+    """Runs without a summary whose activity file is stored, oldest first: each summary builds on the ones before."""
+    types = tuple(db.RUN_SUBTYPES)
+    with db.connect() as c:
+        return [r["id"] for r in c.execute(
+            f"SELECT id FROM activities WHERE type IN ({','.join('?' * len(types))}) AND run_details IS NOT NULL "
+            "AND id NOT IN (SELECT id FROM run_summaries) ORDER BY start_local", types)]
+
+
+def write_missing(on_run=lambda run_id: None) -> dict:
+    """Summarise every run that has none, oldest first. Stops at the first failure (e.g. Claude logged out), so the
+    next sync tries again. {"written": n, "error": None or the failure}."""
+    written = 0
+    for run_id in missing_summaries():
+        on_run(run_id)
+        _run_summary(run_id)
+        if run_id in _run_errors:
+            return {"written": written, "error": _run_errors[run_id]}
+        written += 1
+    return {"written": written, "error": None}
+
+
+def start_missing() -> str | None:
+    """write_missing() in the background, after a sync from the dashboard; the run being written shows as running."""
+    if not missing_summaries():
+        return None
+    return _start("run", None, lambda: write_missing(lambda run_id: _job.update(id=run_id)))
+
+
 def _start(kind: str, job_id, work) -> str | None:
     """Run work() in the background. None if it started, else what Claude is busy with."""
     global _job

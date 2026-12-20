@@ -370,4 +370,9 @@ def run_sync(days: int = 28) -> dict:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=28)
-    print(json.dumps(run_sync(ap.parse_args().days), indent=2))
+    ap.add_argument("--no-summaries", action="store_true", help="don't ask Claude to summarise new runs")
+    args = ap.parse_args()
+    print(json.dumps(run_sync(args.days), indent=2))
+    if not args.no_summaries:  # the scheduled sync: Claude summarises runs that have no summary yet, oldest first
+        from . import insights
+        print(json.dumps({"run_summaries": insights.write_missing()}))
