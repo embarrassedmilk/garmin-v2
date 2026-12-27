@@ -120,6 +120,35 @@ def load_plan() -> tuple[str, dict] | None:
     return (text[m.end():] if m else text).strip(), meta
 
 
+def plan_schedule(today: date) -> dict | None:
+    """The plan's week-by-week table (the one whose first column is Week) for the dashboard: {"columns", "weeks":
+    [{"week", "starts", "cells"}], "current_week"}. Dates come from plan_start, so the table's own Starts column is
+    left out. None without a plan, a plan_start or such a table: a mistake in the file must not break the dashboard."""
+    plan = load_plan()
+    try:
+        start = date.fromisoformat(plan[1]["plan_start"])
+    except (TypeError, KeyError, ValueError):
+        return None
+    cells = lambda line: [x.strip() for x in line.strip().strip("|").split("|")]
+    header, weeks = None, []
+    for line in plan[0].splitlines():
+        if not line.lstrip().startswith("|"):
+            if header:
+                break  # the end of the table
+            continue
+        row = cells(line)
+        if header is None:
+            header = row if row[0].lower() == "week" else None
+        elif row[0].isdigit():
+            row = (row + [""] * len(header))[:len(header)]
+            weeks.append({"week": int(row[0]), "starts": (start + timedelta(weeks=int(row[0]) - 1)).isoformat(),
+                          "cells": [v for h, v in zip(header[1:], row[1:]) if h.lower() != "starts"]})
+    if not weeks:
+        return None
+    return {"columns": [h for h in header[1:] if h.lower() != "starts"], "weeks": weeks,
+            "current_week": (today - start).days // 7 + 1}
+
+
 def run_brief(a: dict) -> dict:
     """A run in a few numbers, for comparing runs."""
     km, mins = (a["distance_m"] or 0) / 1000, (a["duration_s"] or 0) / 60
@@ -391,8 +420,9 @@ def set_notes(text: str) -> dict:
 
 
 def status() -> dict:
-    """{running, running_since, text, text_at, days, ok, error, generated_at, history, notes, notes_at}: the last
-    result, whether one is running, earlier overviews ({text_at, text}, newest first) and my notes for the coach."""
+    """{running, running_since, text, text_at, days, ok, error, generated_at, history, notes, notes_at, schedule}: the
+    last result, whether one is running, earlier overviews ({text_at, text}, newest first), my notes for the coach and
+    the plan's week-by-week table (plan_schedule())."""
     with db.connect() as c:
         _seed_history(c)
         last = json.loads(db.get_meta(c, META_KEY) or "{}")
@@ -402,4 +432,5 @@ def status() -> dict:
             (last.get("text_at") or "", HISTORY_SHOWN))]
     return {"text": None, "text_at": None, **last, "history": history,
             "notes": notes.get("text", ""), "notes_at": notes.get("updated_at"),
+            "schedule": plan_schedule(date.today()),
             "running": (_job or {}).get("kind") == "overview", "running_since": (_job or {}).get("since")}

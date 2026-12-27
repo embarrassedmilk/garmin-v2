@@ -58,7 +58,7 @@ Garmin Personal API -> sync.py -> SQLite -> FastAPI -> local dashboard
 - [x] Run pop-up: summary stats, time in each zone, km splits
 - [x] Stress pop-up: time in each band, body battery curve (the API has no stress readings through the day)
 - [x] Range select: 7 / 14 / 28 days (extend to 90 after backfill)
-- [x] Export for Claude button (`GET /api/export`)
+- [x] Export for Claude button (`GET /api/export`); button removed 2026-12-27, the Coach replaced it
 - [x] Sleep pop-up: detailed sleep score breakdown when clicking the sleep score
 - [x] Run pop-up: map of the route. Thinned GPS track stored locally in `run_routes`, never exported; OpenStreetMap tiles
 - [x] HRV detail: Garmin's balanced range on the HRV chart, status and highest 5 minutes per night, 5-minute readings through the night in the sleep pop-up
@@ -77,6 +77,7 @@ Automate only once there are 6 to 8 weeks of data (around 2026-11-26 to 2026-12-
 - [ ] Provider switch (`gemini` | `anthropic` API) with the same prompt, if comparing outputs is still wanted
 - [x] Prompt rules: state confidence and sample size, flag thin data, no causal claims, no medical advice
 - [x] Cache result (`meta`); Write overview / Regenerate button; Coach panel on Graphs, on demand only
+- [x] Coach tab: the training plan's week-by-week table, this week and the next 4 (or all weeks)
 - [ ] Decide which insights are worth automating (from the manual route)
 
 ### 6. Polish
@@ -124,3 +125,4 @@ Unsorted ideas, often added from the phone. Move them into a phase when picked u
 - 2026-12-19: moved the Coach out of Graphs into a third tab, after Workouts (swipe order Graphs, Workouts, Coach; `#coach` in the URL).
 - 2026-12-20: Coach summary per run in the run pop-up: one paragraph on what went well and what could be better, written on request, compared with the 10 runs before it and their stored summaries (`run_summaries` table). Overview and run summaries share one Claude call at a time.
 - 2026-12-20: backfilled summaries for all 19 runs, oldest first. From now on each sync (timer, CLI or button) writes summaries for runs that don't have one; the Coach overview stays on demand only.
+- 2026-12-27: removed the Export button (the endpoint stays; the Coach's input is built from the same code). The Coach tab now starts with the training plan's week-by-week table, read from `coach-plan.md`, so editing that file updates it.

@@ -885,7 +885,6 @@ section h4 {
         padding: 8px 10px
     }
 
-    .long,
     .opt {
         display: none
     }
@@ -1014,6 +1013,59 @@ section h4 {
     background: var(--bg);
     box-shadow: 0 0 24px rgba(0, 0, 0, .35);
     pointer-events: none
+}
+
+/* Coach: the training plan's weeks, one tbody per week (the week, then its note) */
+#coach-plan:not(:empty) {
+    margin-bottom: 28px
+}
+
+table.plan th,
+table.plan td {
+    white-space: normal;
+    vertical-align: top;
+    border-bottom: 0;
+    padding: 8px 12px 8px 0;
+    font-variant-numeric: tabular-nums
+}
+
+table.plan th:last-child,
+table.plan td:last-child {
+    padding-right: 0
+}
+
+table.plan tbody {
+    border-top: 1px solid var(--line)
+}
+
+table.plan tbody th {
+    white-space: nowrap
+}
+
+table.plan tbody th b {
+    display: block;
+    color: var(--ink);
+    font-weight: 600
+}
+
+table.plan tbody th span {
+    font-size: .8rem
+}
+
+table.plan .now th b,
+table.plan .now th span {
+    color: var(--light);
+    font-weight: 600
+}
+
+table.plan .past td {
+    color: var(--mute)
+}
+
+table.plan .note td {
+    padding-top: 0;
+    color: var(--mute);
+    font-size: .85rem
 }
 
 /* Coach overview */

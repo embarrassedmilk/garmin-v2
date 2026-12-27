@@ -6,10 +6,10 @@ const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const pace = m => { if (!m) return '–'; const s = Math.round(m * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` };
 const hhmm = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.round(m % 60)).padStart(2, '0')}`;
 const barRow = (label, share, value) => `<div class="zone"><span>${label}</span><div><i style="width:${share}%"></i></div><em>${value} · ${num(share)}%</em></div>`;
-const STALE_MS = 36 * 3600 * 1000, WORKOUT_PAGE = 25;
+const STALE_MS = 36 * 3600 * 1000, WORKOUT_PAGE = 25, PLAN_WEEKS = 5;
 const PRESET_TAGS = ['alcohol', 'late meal', 'late caffeine', 'illness', 'travel'];
 const todayIso = () => new Date().toLocaleDateString('en-CA');  // YYYY-MM-DD, local
-let charts = [], popCharts = [], popMap = null, DAILY = [], ACTS = [], TAGS = { days: {}, known: [] }, workoutTab = 'all', workoutsShown = WORKOUT_PAGE, tagDay = todayIso(), COACH = {};
+let charts = [], popCharts = [], popMap = null, DAILY = [], ACTS = [], TAGS = { days: {}, known: [] }, workoutTab = 'all', workoutsShown = WORKOUT_PAGE, planAll = false, tagDay = todayIso(), COACH = {};
 
 // On touch screens a chart's tooltip stays up after a tap and can cover the chart: a tap anywhere else, or on the same day again, hides it
 let tipTap = null;
@@ -53,8 +53,8 @@ async function load() {
 
 // Coach: an overview of the last 28 days, written on demand by Claude Code on the Pi (backend/insights.py).
 // The reply is plain text with "## " headings, "- " bullets and **bold**; everything else is escaped.
+const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 function coachText(t) {
-    const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
     let html = '', list = false;
     for (const raw of t.split('\n')) {
         const l = raw.trim(), li = /^[-*] /.test(l);
@@ -65,6 +65,22 @@ function coachText(t) {
         else html += `<p>${inline(l)}</p>`;
     }
     return html + (list ? '</ul>' : '');
+}
+// The training plan's week-by-week table: this week and the next few, or every week. Notes get a line of their own
+// under the week, so the table fits a phone without scrolling sideways (which would also block the swipe).
+function coachPlanHtml() {
+    const s = COACH.schedule;
+    if (!s) return '';
+    const note = s.columns.findIndex(c => c.toLowerCase() === 'notes'), cols = s.columns.map((_, i) => i).filter(i => i !== note);
+    const from = Math.max(0, Math.min(s.weeks.findIndex(w => w.week >= s.current_week) >>> 0, s.weeks.length - PLAN_WEEKS));
+    const rows = (planAll ? s.weeks : s.weeks.slice(from, from + PLAN_WEEKS)).map(w => {
+        const now = w.week === s.current_week, cls = now ? 'now' : w.week < s.current_week ? 'past' : '';
+        return `<tbody class="${cls}"><tr><th scope="row"${w.cells[note] ? ' rowspan="2"' : ''}><b>${w.week}</b><span>${now ? 'This week' : day(w.starts)}</span></th>${cols.map(i => `<td>${inline(w.cells[i])}</td>`).join('')}</tr>
+  ${w.cells[note] ? `<tr class="note"><td colspan="${cols.length}">${inline(w.cells[note])}</td></tr>` : ''}</tbody>`;
+    }).join('');
+    const more = s.weeks.length > PLAN_WEEKS ? `<p class="more"><button data-planall>${planAll ? 'Show fewer weeks' : `Show all ${s.weeks.length} weeks`}</button></p>` : '';
+    return `<h3>Training plan</h3><p>MP is marathon pace. Weeks start on Monday.</p>
+  <table class="plan"><thead><tr><th>Week</th>${cols.map(i => `<th>${inline(s.columns[i])}</th>`).join('')}</tr></thead>${rows}</table>${more}`;
 }
 function coachBodyHtml() {
     const c = COACH, when = s => new Date(s).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -79,7 +95,7 @@ function coachBodyHtml() {
 function coachNotesHtml() {
     const at = COACH.notes_at ? ` · updated ${day(COACH.notes_at.slice(0, 10))}` : '';
     return `<details class="coach-notes"${COACH.notes ? '' : ' open'}><summary>Notes for the coach<span class="none">${at}</span></summary>
-  <p>Things the watch can't see that hold for a while: a moved long run, a niggle, new shoes, how you want the feedback. Sent with every overview, not in the export. Leave out names and places.</p>
+  <p>Things the watch can't see that hold for a while: a moved long run, a niggle, new shoes, how you want the feedback. Sent with every overview and run summary. Leave out names and places.</p>
   <form id="coach-notes-form"><textarea id="coach-notes" maxlength="2000" rows="4" aria-label="Notes for the coach">${esc(COACH.notes || '')}</textarea>
   <div class="tagbar"><button>Save notes</button><span class="none" id="coach-notes-msg"></span></div></form></details>`;
 }
@@ -187,7 +203,7 @@ function workoutsHtml() {
 }
 
 function tagsHtml() {
-    return `<h3>Tags</h3><p>Things the watch can't see, logged on the day they happened. Sleep is dated by the morning you wake up, so last night's alcohol goes on yesterday. Tags go into the export: leave out names and places.</p>
+    return `<h3>Tags</h3><p>Things the watch can't see, logged on the day they happened. Sleep is dated by the morning you wake up, so last night's alcohol goes on yesterday. The coach reads them, so leave out names and places.</p>
   <div class="tagbar"><input type="date" id="tag-day" value="${tagDay}" max="${todayIso()}" aria-label="Day to tag"></div><div id="tag-body">${tagBodyHtml()}</div>`;
 }
 
@@ -226,13 +242,13 @@ function placeInk(from = viewNow(), to = from, p = 0, ms = 0) {
 function markView(view) {
     document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view));
     placeInk(view);
-    ['#range', '#export', '#sync'].forEach(s => { $(s).hidden = view !== 'graphs' });  // graphs-only controls; the header keeps its height
+    ['#range', '#sync'].forEach(s => { $(s).hidden = view !== 'graphs' });  // graphs-only controls; the header keeps its height
 }
 
 // Builds a view into app, adding its charts to list: the page itself, or the next view sliding in during a swipe.
 function fill(app, view, list) {
     if (view === 'workouts') { app.innerHTML = `<section id="workouts">${workoutsHtml()}</section>`; return }
-    if (view === 'coach') { app.innerHTML = `<section id="coach"><p>How you're doing against your marathon plan, recovery, and what to do this week, written on request by Claude on the Pi from the same data as the export. It reads its last few overviews, so it can follow up on them. It can be wrong, and it isn't medical advice.</p><div id="coach-body">${coachBodyHtml()}</div>${coachNotesHtml()}</section>`; return }
+    if (view === 'coach') { app.innerHTML = `<section id="coach"><div id="coach-plan">${coachPlanHtml()}</div><h3>Overview</h3><p>How you're doing against your marathon plan, recovery, and what to do this week, written on request by Claude on the Pi from the last 28 days of data. It reads its last few overviews, so it can follow up on them. It can be wrong, and it isn't medical advice.</p><div id="coach-body">${coachBodyHtml()}</div>${coachNotesHtml()}</section>`; return }
     if (!DAILY.length) { app.innerHTML = '<div class="empty">No data yet. Select <b>Sync now</b> to load the last 28 days from Garmin.</div>'; return }
     const L = [...DAILY].reverse(), last = k => (L.find(r => r[k] != null) || {})[k];
     const sl = L.find(r => r.sleep_s != null) || {}, tot = (sl.deep_s || 0) + (sl.light_s || 0) + (sl.rem_s || 0) + (sl.awake_s || 0) || 1;
@@ -554,6 +570,7 @@ function redrawWorkouts() {  // keeps the type chips' sideways scroll, which a f
 $('#app').onclick = e => {
     const tr = e.target.closest('[data-run]'), s = e.target.closest('[data-stress]'), tab = e.target.closest('[data-tab]');
     if (e.target.closest('#coach-go')) startCoach().catch(err => say('Coach: ' + err.message));
+    if (e.target.closest('[data-planall]')) { planAll = !planAll; $('#coach-plan').innerHTML = coachPlanHtml(); $('[data-planall]').focus({ preventScroll: true }) }
     if (e.target.closest('[data-more]')) { workoutsShown += WORKOUT_PAGE; redrawWorkouts() }
     if (tab) {
         workoutTab = tab.dataset.tab; workoutsShown = WORKOUT_PAGE;
@@ -588,22 +605,6 @@ $('#app').onsubmit = e => {
     const v = $('#tag-new').value.trim();
     if (v) saveTags([...(TAGS.days[tagDay] || []), v], '#tag-new').catch(err => say(err.message));
 };
-$('#export').onclick = async () => {
-    const url = '/api/export?days=' + $('#range').value;
-    // On the phone, open the share sheet (e.g. straight into the Claude app). Chrome on Android only shares some file
-    // types and JSON may not be one, so it falls back to the same JSON as a .txt file, then to a plain download.
-    if (!matchMedia('(pointer:coarse)').matches || !navigator.canShare) { location.href = url; return }
-    try {
-        const r = await fetch(url); if (!r.ok) throw new Error(r.statusText);
-        const name = (r.headers.get('Content-Disposition') || '').match(/filename="(.+)"/)?.[1] || 'garmin-export.json', blob = await r.blob();
-        const file = [new File([blob], name, { type: 'application/json' }), new File([blob], name.replace(/\.json$/, '') + '.txt', { type: 'text/plain' })]
-            .find(f => navigator.canShare({ files: [f] }));
-        if (file) await navigator.share({ files: [file] }); else location.href = url;
-    } catch (err) {
-        if (err.name === 'NotAllowedError') location.href = url;  // the tap expired while the export loaded
-        else if (err.name !== 'AbortError') say('Export failed: ' + err.message);
-    }
-};
 function showView(v) {
     if (v !== viewNow()) history.replaceState(null, '', viewUrl(v));
     render(); scrollTo(0, 0);
@@ -624,9 +625,9 @@ document.querySelector('nav.views').onclick = e => { const b = e.target.closest(
         let t; const end = () => { clearTimeout(t); el.removeEventListener('transitionend', end); done() };
         el.addEventListener('transitionend', end); t = setTimeout(end, ms + 50);
     });
-    // The Range, Export and Sync controls belong to Graphs. On the phone they have a row of their own, which the other
+    // The Range and Sync controls belong to Graphs. On the phone they have a row of their own, which the other
     // views don't have, so they move with the Graphs view as if part of it.
-    const ctrls = ['#range', '#export', '#sync'].map(s => $(s));
+    const ctrls = ['#range', '#sync'].map(s => $(s));
     // The next view, built once per swipe and pinned to the screen. It covers everything from the higher of the two
     // views' tops (or the top of the screen, if that has scrolled away) and puts its content, plus a copy of the
     // controls for Graphs, exactly where it will be once it takes over, so nothing jumps when it lands. It starts

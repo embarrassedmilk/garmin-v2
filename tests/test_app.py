@@ -1042,6 +1042,22 @@ class InsightsTest(TempDbCase):
         self.assertEqual(p["runs"][0]["pace_min_per_km"], 6.67)
         self.assertNotIn(PRIVATE_NAME, json.dumps(sent))
 
+    def test_schedule_comes_from_the_plan_table(self):
+        client = TestClient(app)
+        get = lambda: client.get("/api/insights").json()["schedule"]
+        self.assertIsNone(get())  # no plan file
+        start = TODAY - timedelta(days=TODAY.weekday() + 7)
+        path = db.DB_PATH.parent / "coach-plan.md"
+        table = ("| Effort | Pace |\n| --- | --- |\n| Easy | 7:00 |\n\n| Week | Starts | Midweek | Long run | Notes |\n"
+                 "| --- | --- | --- | --- | --- |\n| 1 | x | 10 km | 16 km |  |\n| 2 | x | 8 km | **Race** | Rest |\n\nMore text.\n")
+        path.write_text(f"---\nplan_start: {start}\n---\n{table}")
+        self.assertEqual(get(), {"columns": ["Midweek", "Long run", "Notes"], "current_week": 2, "weeks": [
+            {"week": 1, "starts": start.isoformat(), "cells": ["10 km", "16 km", ""]},
+            {"week": 2, "starts": (start + timedelta(days=7)).isoformat(), "cells": ["8 km", "**Race**", "Rest"]}]})
+        for broken in (table, f"---\nplan_start: soon\n---\n{table}", f"---\nplan_start: {start}\n---\nNo table.\n"):
+            path.write_text(broken)
+            self.assertIsNone(get())
+
     def test_notes_are_saved_and_sent_but_not_exported(self):
         self.seed()
         home = self.fake({"type": "result", "is_error": False, "result": "Ok."})
