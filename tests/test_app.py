@@ -956,7 +956,7 @@ json.dump({"argv": sys.argv[1:], "env": dict(os.environ), "cwd": os.getcwd(), "c
 result = %s
 cid = result.get("conversation_id")
 if cid:
-    print(json.dumps({"event": "init", "conversation_id": cid, "init": {"model": "gemini-helium-xhigh"}}))
+    print(json.dumps({"event": "init", "conversation_id": cid, "init": {"model": "gemini-helium-high"}}))
 print(json.dumps({"event": "result", "result": result}))
 """
 
@@ -974,7 +974,8 @@ class InsightsTest(TempDbCase):
         path = Path(home.name) / "agy"
         path.write_text(FAKE_AGY % (sys.executable, repr({"conversation_id": "test-cid", **reply})))
         path.chmod(0o755)
-        env = patch.dict(os.environ, {"AGY_BIN": str(path), "HOME": home.name, "GARMIN_API_KEY": "secret-key"})
+        env = patch.dict(os.environ, {"AGY_BIN": str(path), "HOME": home.name, "GARMIN_API_KEY": "secret-key",
+                                      "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "true"})
         env.start()
         self.addCleanup(env.stop)
         return Path(home.name)
@@ -1000,8 +1001,8 @@ class InsightsTest(TempDbCase):
         argv = call["argv"]
         self.assertEqual(argv[argv.index("--input-format") + 1], "stream-json")
         self.assertEqual(argv[argv.index("--output-format") + 1], "stream-json")
-        self.assertEqual(argv[argv.index("--model") + 1], "gemini-helium-xhigh")
-        self.assertEqual(argv[argv.index("--effort") + 1], "xhigh")
+        self.assertEqual(argv[argv.index("--model") + 1], "gemini-helium-high")
+        self.assertEqual(argv[argv.index("--effort") + 1], "high")
         self.assertIn("--disable-slash-commands", argv)
         self.assertIn("--no-server", argv)
         self.assertIn("--sandbox", argv)
@@ -1011,6 +1012,7 @@ class InsightsTest(TempDbCase):
         self.assertIn("read_file(*)", settings["permissions"]["deny"])
         self.assertIn("write_file(*)", settings["permissions"]["deny"])
         self.assertEqual(json.loads((home / "cleaned.json").read_text()), ["conversations", "clean", "-y", "test-cid"])
+        self.assertEqual(call["env"]["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"], "true")
         self.assertNotIn("GARMIN_API_KEY", call["env"])
         self.assertEqual(call["cwd_files"], [])
         content = fake_content(home)

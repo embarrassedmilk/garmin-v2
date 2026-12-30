@@ -8,6 +8,8 @@ RequiresMountsFor=@DB_DIR@
 [Service]
 User=@USER@
 WorkingDirectory=@REPO@
+# Headless Pi has no unlocked desktop keyring; use the token file saved during `agy login --no-browser`.
+Environment=AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true
 # 127.0.0.1 only: the dashboard has no login, so it must not be reachable from the home network.
 ExecStart=@UV@ run --frozen uvicorn backend.main:app --host 127.0.0.1 --port 8000
 Restart=on-failure

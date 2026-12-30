@@ -43,9 +43,10 @@ agy login --no-browser                                        # sign in once
 agy login --status                                            # should exit 0
 agy -p "Say hi"                                               # should print a reply
 ```
-On a headless Pi without a desktop keyring daemon, verify that the login persists across SSH sessions and works
-from the systemd services (`garmin-dashboard.service` and `garmin-sync.service`). `backend/insights.py` forwards
-`XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` in case credentials live in a user D-Bus keyring.
+On a headless Pi without an unlocked desktop keyring, `agy` over SSH falls back to its token file
+(`~/.gemini/antigravity-cli/antigravity-oauth-token-unified`), whereas systemd has no `SSH_CONNECTION`. Both
+systemd units set `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true` (forwarded by `backend/insights.py`) so `agy` reads that
+same token file under systemd.
 
 The Coach reads the training plan from `coach-plan.md` in the database's folder (it holds personal
 details, so it isn't in git). It starts with front matter giving `plan_start` (a Monday) and `race_date`:

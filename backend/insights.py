@@ -28,14 +28,15 @@ TIMEOUT_S = 240
 META_KEY = "insight"  # the last attempt: the latest good overview, or an error next to it
 NOTES_KEY = "coach_notes"  # {"text", "updated_at"}: standing context I write for the coach on the dashboard
 MAX_NOTES = 2000
-MODEL = "gemini-helium-xhigh"
-EFFORT = "xhigh"
+MODEL = "gemini-helium-high"
+EFFORT = "high"
 PREVIOUS = 3  # earlier overviews sent back to agy
 HISTORY_SHOWN = 10  # earlier overviews listed on the dashboard
 BASELINE_WEEKS = 4  # weeks before the plan starts, summarised like plan weeks, to compare against
 PREVIOUS_RUNS = 10  # runs before the one being summarised, sent with their summaries
-# Only what the CLI needs to find its login (and keyring over D-Bus on Linux). The rest holds .env keys.
-ENV_KEEP = ("HOME", "USER", "LANG", "LC_ALL", "TERM", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
+# Only what the CLI needs to find its login (file token storage on the headless Pi, or keyring via D-Bus). No .env keys.
+ENV_KEEP = ("HOME", "USER", "LANG", "LC_ALL", "TERM", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+            "AGY_CLI_FORCE_FILE_TOKEN_STORAGE")
 # Block every permission-gated tool even if the user's settings.json defaults to auto mode.
 LOCKDOWN_SETTINGS = json.dumps({"permissions": {
     "deny": ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"],
