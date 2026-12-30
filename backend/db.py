@@ -35,9 +35,9 @@ SCHEMA = (
     # JSON [[minutes after local midnight of the wake-up day (negative before midnight), ms], ...], "[]" if none.
     "CREATE TABLE IF NOT EXISTS hrv_readings (date TEXT PRIMARY KEY NOT NULL, readings TEXT);"
     "CREATE TABLE IF NOT EXISTS tags (date TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (date, tag));"
-    # Every Coach overview that succeeded (backend/insights.py); the latest few go back to Claude as its memory.
+    # Every Coach overview that succeeded (backend/insights.py); the latest few go back to agy as its memory.
     "CREATE TABLE IF NOT EXISTS insights (generated_at TEXT PRIMARY KEY NOT NULL, text TEXT NOT NULL);"
-    # The latest Claude summary per run (what went well, what could be better); regenerating replaces it.
+    # The latest agy summary per run (what went well, what could be better); regenerating replaces it.
     "CREATE TABLE IF NOT EXISTS run_summaries (id INTEGER PRIMARY KEY, generated_at TEXT NOT NULL, text TEXT NOT NULL);"
 )
 

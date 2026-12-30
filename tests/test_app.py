@@ -5,6 +5,7 @@ Run: uv run python -m unittest
 import json
 import os
 import sqlite3
+import sys
 import tempfile
 import threading
 import unittest
@@ -30,8 +31,8 @@ class TempDbCase(unittest.TestCase):
         patcher = patch.object(db, "DB_PATH", Path(tmp.name) / "test.db")
         patcher.start()
         self.addCleanup(patcher.stop)
-        # Never the real Claude Code on this machine: tests that want Claude point CLAUDE_BIN at a fake.
-        env = patch.dict(os.environ, {"CLAUDE_BIN": str(Path(tmp.name) / "no-claude")})
+        # Never the real agy binary on this machine: tests that want agy point AGY_BIN at a fake.
+        env = patch.dict(os.environ, {"AGY_BIN": str(Path(tmp.name) / "no-agy")})
         env.start()
         self.addCleanup(env.stop)
 
@@ -943,23 +944,37 @@ class AnomalyRefinementTest(TempDbCase):
         self.assertEqual([f["type"] for f in body["hr_anomalies"]], ["sudden_drop"])
 
 
-FAKE_CLAUDE = """#!/usr/bin/env python3
+FAKE_AGY = """#!%s
 import json, os, sys
+home = os.environ["HOME"]
+if sys.argv[1:3] == ["conversations", "clean"]:
+    json.dump(sys.argv[1:], open(home + "/cleaned.json", "w"))
+    sys.exit(0)
 data = sys.stdin.read()
 json.dump({"argv": sys.argv[1:], "env": dict(os.environ), "cwd": os.getcwd(), "cwd_files": os.listdir("."),
-           "stdin": data}, open(os.environ["HOME"] + "/call.json", "w"))
-print(json.dumps(%s))
+           "stdin": data}, open(home + "/call.json", "w"))
+result = %s
+cid = result.get("conversation_id")
+if cid:
+    print(json.dumps({"event": "init", "conversation_id": cid, "init": {"model": "gemini-helium-xhigh"}}))
+print(json.dumps({"event": "result", "result": result}))
 """
+
+
+def fake_content(home: Path) -> str:
+    """Return the user message content sent inside agy's stream-json stdin envelope."""
+    call = json.loads((home / "call.json").read_text())
+    return json.loads(call["stdin"])["message"]["content"]
 
 
 class InsightsTest(TempDbCase):
     def fake(self, reply):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
-        path = Path(home.name) / "claude"
-        path.write_text(FAKE_CLAUDE % repr(reply))
+        path = Path(home.name) / "agy"
+        path.write_text(FAKE_AGY % (sys.executable, repr({"conversation_id": "test-cid", **reply})))
         path.chmod(0o755)
-        env = patch.dict(os.environ, {"CLAUDE_BIN": str(path), "HOME": home.name, "GARMIN_API_KEY": "secret-key"})
+        env = patch.dict(os.environ, {"AGY_BIN": str(path), "HOME": home.name, "GARMIN_API_KEY": "secret-key"})
         env.start()
         self.addCleanup(env.stop)
         return Path(home.name)
@@ -975,7 +990,7 @@ class InsightsTest(TempDbCase):
 
     def test_overview_runs_locked_down_and_is_stored(self):
         self.seed()
-        home = self.fake({"type": "result", "is_error": False, "result": "## Overview\nFine."})
+        home = self.fake({"status": "SUCCESS", "response": "## Overview\nFine."})
         client = TestClient(app)
         self.assertIsNone(client.get("/api/insights").json()["text"])
         s = self.run_once(client)
@@ -983,22 +998,32 @@ class InsightsTest(TempDbCase):
         self.assertEqual(s["text"], "## Overview\nFine.")
         call = json.loads((home / "call.json").read_text())
         argv = call["argv"]
-        self.assertEqual(argv[argv.index("--tools") + 1], "")
-        self.assertEqual(argv[argv.index("--setting-sources") + 1], "")
-        self.assertIn("--strict-mcp-config", argv)
-        self.assertIn("--no-session-persistence", argv)
+        self.assertEqual(argv[argv.index("--input-format") + 1], "stream-json")
+        self.assertEqual(argv[argv.index("--output-format") + 1], "stream-json")
+        self.assertEqual(argv[argv.index("--model") + 1], "gemini-helium-xhigh")
+        self.assertEqual(argv[argv.index("--effort") + 1], "xhigh")
+        self.assertIn("--disable-slash-commands", argv)
+        self.assertIn("--no-server", argv)
+        self.assertIn("--sandbox", argv)
+        settings = json.loads(argv[argv.index("--settings") + 1])
+        self.assertEqual(settings["permissions"]["allow"], [])
+        self.assertIn("command(*)", settings["permissions"]["deny"])
+        self.assertIn("read_file(*)", settings["permissions"]["deny"])
+        self.assertIn("write_file(*)", settings["permissions"]["deny"])
+        self.assertEqual(json.loads((home / "cleaned.json").read_text()), ["conversations", "clean", "-y", "test-cid"])
         self.assertNotIn("GARMIN_API_KEY", call["env"])
         self.assertEqual(call["cwd_files"], [])
-        self.assertNotIn(PRIVATE_NAME, call["stdin"])
-        self.assertNotIn('"samples"', call["stdin"])
-        self.assertIn('"workouts"', call["stdin"])
+        content = fake_content(home)
+        self.assertNotIn(PRIVATE_NAME, content)
+        self.assertNotIn('"samples"', content)
+        self.assertIn('"workouts"', content)
 
     def test_error_keeps_the_last_good_overview(self):
         self.seed()
-        self.fake({"type": "result", "is_error": False, "result": "Good one."})
+        self.fake({"status": "SUCCESS", "response": "Good one."})
         client = TestClient(app)
         self.run_once(client)
-        self.fake({"type": "result", "is_error": True, "result": "Invalid API key · Please run /login"})
+        self.fake({"status": "ERROR", "response": "", "error": "Authentication required. Run agy login"})
         s = self.run_once(client)
         self.assertFalse(s["ok"])
         self.assertIn("logged in", s["error"])
@@ -1006,14 +1031,14 @@ class InsightsTest(TempDbCase):
 
     def test_overviews_are_kept_and_sent_back(self):
         self.seed()
-        home = self.fake({"type": "result", "is_error": False, "result": "First."})
+        home = self.fake({"status": "SUCCESS", "response": "First."})
         client = TestClient(app)
         self.run_once(client)
-        home = self.fake({"type": "result", "is_error": False, "result": "Second."})
+        home = self.fake({"status": "SUCCESS", "response": "Second."})
         s = self.run_once(client)
         self.assertEqual(s["text"], "Second.")
         self.assertEqual([h["text"] for h in s["history"]], ["First."])
-        sent = json.loads(json.loads((home / "call.json").read_text())["stdin"])
+        sent = json.loads(fake_content(home).rsplit("\n\n", 1)[1])
         self.assertEqual([p["text"] for p in sent["previous_overviews"]], ["First."])
         self.assertNotIn("training_plan", sent)
 
@@ -1060,19 +1085,19 @@ class InsightsTest(TempDbCase):
 
     def test_notes_are_saved_and_sent_but_not_exported(self):
         self.seed()
-        home = self.fake({"type": "result", "is_error": False, "result": "Ok."})
+        home = self.fake({"status": "SUCCESS", "response": "Ok."})
         client = TestClient(app)
         self.assertEqual(client.get("/api/insights").json()["notes"], "")
         r = client.put("/api/insights/notes", json={"notes": "  Long run moved to Saturday.\n"})
         self.assertEqual(r.json()["notes"], "Long run moved to Saturday.")
         self.assertEqual(client.put("/api/insights/notes", json={"notes": "x" * 2001}).status_code, 422)
         self.run_once(client)
-        sent = json.loads(json.loads((home / "call.json").read_text())["stdin"])
+        sent = json.loads(fake_content(home).rsplit("\n\n", 1)[1])
         self.assertEqual(sent["athlete_notes"]["text"], "Long run moved to Saturday.")
         self.assertNotIn("Saturday", client.get("/api/export").text)
         client.put("/api/insights/notes", json={"notes": ""})
         self.run_once(client)
-        sent = json.loads(json.loads((home / "call.json").read_text())["stdin"])
+        sent = json.loads(fake_content(home).rsplit("\n\n", 1)[1])
         self.assertNotIn("athlete_notes", sent)
 
     def run_summary_once(self, client, run_id):
@@ -1098,26 +1123,28 @@ class InsightsTest(TempDbCase):
         self.assertEqual(client.get("/api/activities/1/summary").json()["text"], None)
         self.assertEqual(client.post("/api/activities/3/summary").status_code, 404)  # not a run
         self.assertEqual(client.post("/api/activities/99/summary").status_code, 404)
-        home = self.fake({"type": "result", "is_error": False, "result": "Too fast for an easy run."})
+        home = self.fake({"status": "SUCCESS", "response": "Too fast for an easy run."})
         self.assertEqual(self.run_summary_once(client, 2)["text"], "Too fast for an easy run.")
-        home = self.fake({"type": "result", "is_error": False, "result": "Better: easier pace."})
+        home = self.fake({"status": "SUCCESS", "response": "Better: easier pace."})
         s = self.run_summary_once(client, 1)
         self.assertEqual((s["text"], s["error"]), ("Better: easier pace.", None))
         call = json.loads((home / "call.json").read_text())
-        self.assertIn("one short paragraph", call["argv"][call["argv"].index("-p") + 1])
-        self.assertEqual(call["argv"][call["argv"].index("--tools") + 1], "")
-        sent = json.loads(call["stdin"])
+        prompt_text, json_text = fake_content(home).rsplit("\n\n", 1)
+        self.assertIn("one short paragraph", prompt_text)
+        settings = json.loads(call["argv"][call["argv"].index("--settings") + 1])
+        self.assertEqual(settings["permissions"]["allow"], [])
+        sent = json.loads(json_text)
         self.assertEqual(sent["run"]["date"], YESTERDAY)
         self.assertEqual([(r["date"], r.get("your_summary")) for r in sent["previous_runs"]], [(earlier, "Too fast for an easy run.")])
         self.assertEqual(sent["morning_of_run"]["resting_hr"], 52)
         self.assertEqual(sent["tags"], {YESTERDAY: ["late meal"]})
-        self.assertNotIn(PRIVATE_NAME, call["stdin"])
-        self.fake({"type": "result", "is_error": True, "result": "Overloaded"})
+        self.assertNotIn(PRIVATE_NAME, json_text)
+        self.fake({"status": "ERROR", "response": "", "error": "Overloaded"})
         s = self.run_summary_once(client, 1)
         self.assertEqual(s["text"], "Better: easier pace.")  # a failed regenerate keeps the stored summary
         self.assertIn("Overloaded", s["error"])
 
-    def test_one_claude_call_at_a_time(self):
+    def test_one_agy_call_at_a_time(self):
         from backend import insights
         self.seed()
         self.assertTrue(insights._lock.acquire(blocking=False))
@@ -1145,7 +1172,7 @@ class InsightsTest(TempDbCase):
         from backend import insights
         self.add_runs()
         self.assertEqual(insights.missing_summaries(), [23, 20])  # 21 has one; 22's file isn't stored yet
-        self.fake({"type": "result", "is_error": False, "result": "New."})
+        self.fake({"status": "SUCCESS", "response": "New."})
         client = TestClient(app)
         with patch("backend.main.run_sync", return_value={"errors": []}):
             self.assertEqual(client.post("/api/sync").json(), {"errors": []})
@@ -1160,7 +1187,7 @@ class InsightsTest(TempDbCase):
     def test_missing_summaries_stop_at_the_first_failure(self):
         from backend import insights
         self.add_runs()
-        self.fake({"type": "result", "is_error": True, "result": "Please run /login"})
+        self.fake({"status": "ERROR", "response": "", "error": "Please sign in"})
         r = insights.write_missing()
         self.assertEqual(r["written"], 0)
         self.assertIn("logged in", r["error"])

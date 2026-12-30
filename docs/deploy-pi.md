@@ -35,15 +35,17 @@ sudo tailscale serve --bg 8000           # never funnel: the dashboard has no lo
 install only) and installs the push hook. It needs passwordless sudo, which Raspberry Pi OS gives
 the first user.
 
-For the Coach panel, install Claude Code as the same user and log in once with your Claude account
-(no API key). On a Pi with no screen, `claude` shows a URL to open on the Mac and a code to paste back:
+For the Coach panel, install Antigravity CLI (`agy`) as the same user and log in once with your Google account
+(no API key). On a Pi with no screen, `--no-browser` prints a URL to open on the Mac and accepts the code back:
 ```sh
-curl -fsSL https://claude.ai/install.sh | bash   # installs ~/.local/bin/claude
-claude                                           # log in, then /exit
-claude -p "Say hi"                               # should print a reply
+curl -fsSL https://antigravity.google/cli/install.sh | bash   # installs ~/.local/bin/agy
+agy login --no-browser                                        # sign in once
+agy login --status                                            # should exit 0
+agy -p "Say hi"                                               # should print a reply
 ```
-If the login keeps expiring, `claude setup-token` makes a long-lived token to put in `.env` as
-`CLAUDE_CODE_OAUTH_TOKEN`.
+On a headless Pi without a desktop keyring daemon, verify that the login persists across SSH sessions and works
+from the systemd services (`garmin-dashboard.service` and `garmin-sync.service`). `backend/insights.py` forwards
+`XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` in case credentials live in a user D-Bus keyring.
 
 The Coach reads the training plan from `coach-plan.md` in the database's folder (it holds personal
 details, so it isn't in git). It starts with front matter giving `plan_start` (a Monday) and `race_date`:

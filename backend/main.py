@@ -117,7 +117,7 @@ def sync(days: int = 28):
         raise HTTPException(500, f"{type(e).__name__}: {e}")
     finally:
         _lock.release()
-    insights.start_missing()  # new runs get a Claude summary in the background; if Claude is busy, the next sync does it
+    insights.start_missing()  # new runs get an agy summary in the background; if agy is busy, the next sync does it
     return result
 
 
@@ -136,7 +136,7 @@ def get_insights():
 
 @app.post("/api/insights", status_code=202)
 def new_insights():
-    """Ask Claude Code on this machine for a new overview. Takes up to a few minutes: poll GET /api/insights."""
+    """Ask agy on this machine for a new overview. Takes up to a few minutes: poll GET /api/insights."""
     busy = insights.start()
     if busy:
         raise HTTPException(409, busy)
@@ -145,13 +145,13 @@ def new_insights():
 
 @app.get("/api/activities/{activity_id}/summary")
 def run_summary(activity_id: int):
-    """A run's stored Claude summary (or nulls), whether one is being written, and the last error."""
+    """A run's stored agy summary (or nulls), whether one is being written, and the last error."""
     return insights.run_status(activity_id)
 
 
 @app.post("/api/activities/{activity_id}/summary", status_code=202)
 def new_run_summary(activity_id: int):
-    """Ask Claude Code for a new summary of one run, replacing the stored one. Poll GET .../summary."""
+    """Ask agy for a new summary of one run, replacing the stored one. Poll GET .../summary."""
     try:
         busy = insights.start_run(activity_id)
     except KeyError:

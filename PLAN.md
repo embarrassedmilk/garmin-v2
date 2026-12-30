@@ -1,6 +1,6 @@
 # Garmin Dashboard: Plan
 
-Local web dashboard for my Garmin watch metrics, with AI insights (Gemini and/or Claude).
+Local web dashboard for my Garmin watch metrics, with AI insights (Antigravity CLI `agy`, Gemini Helium).
 Status as of 2026-11-03: dashboard v1 works locally, with data from 2026-10-15 onwards. Since 2026-11-08 it runs on the Raspberry Pi with a daily sync. Next: confirm history depth, then baselines. Insights wait until there are 6 to 8 weeks of data.
 
 ## Stack (confirmed)
@@ -15,7 +15,7 @@ Status as of 2026-11-03: dashboard v1 works locally, with data from 2026-10-15 o
 Garmin Personal API -> sync.py -> SQLite -> FastAPI -> local dashboard
                                       |
                                       +-> /api/export (identifier-free JSON, for attaching to an AI chat)
-                                      +-> insights.py: export JSON -> Claude Code on the Pi (headless, no tools) -> narrative
+                                      +-> insights.py: export JSON -> agy on the Pi (headless, locked down) -> narrative
 ```
 
 ## Known facts about the Garmin Personal API
@@ -73,7 +73,7 @@ Automate only once there are 6 to 8 weeks of data (around 2026-11-26 to 2026-12-
 - [x] Export: `hrv_status`, `hrv_5min_high_ms`, `hrv_baseline_low_ms`, `hrv_baseline_high_ms` on daily entries (5-minute readings not exported)
 - [x] Run pop-up: heart rate over time (HR, pace, cadence) with flagged stretches shaded; Heart rate sensor tile with artifact counts
 - [x] Export: per-run `hr_source`, `hr_anomalies` (spike, cadence lock, sudden drop, linked into episodes), and 10 s `samples` for runs in the last 14 days (`run_samples` table, `backend/samples.py`)
-- [x] `backend/insights.py`: code computes stats (the export), Claude Code on the Pi writes the narrative with the subscription login, no API key
+- [x] `backend/insights.py`: code computes stats (the export), `agy` on the Pi (Gemini Helium, `xhigh`) writes the narrative with the subscription login, no API key
 - [ ] Provider switch (`gemini` | `anthropic` API) with the same prompt, if comparing outputs is still wanted
 - [x] Prompt rules: state confidence and sample size, flag thin data, no causal claims, no medical advice
 - [x] Cache result (`meta`); Write overview / Regenerate button; Coach panel on Graphs, on demand only
@@ -126,3 +126,4 @@ Unsorted ideas, often added from the phone. Move them into a phase when picked u
 - 2026-12-20: Coach summary per run in the run pop-up: one paragraph on what went well and what could be better, written on request, compared with the 10 runs before it and their stored summaries (`run_summaries` table). Overview and run summaries share one Claude call at a time.
 - 2026-12-20: backfilled summaries for all 19 runs, oldest first. From now on each sync (timer, CLI or button) writes summaries for runs that don't have one; the Coach overview stays on demand only.
 - 2026-12-27: removed the Export button (the endpoint stays; the Coach's input is built from the same code). The Coach tab now starts with the training plan's week-by-week table, read from `coach-plan.md`, so editing that file updates it.
+- 2026-12-30: switched AI coach, run summaries, docs and project instructions (`CLAUDE.md` -> `AGENTS.md`) from Claude Code to Antigravity CLI (`agy`) using `gemini-helium-xhigh` (`--effort xhigh`). Uses `--input-format stream-json` / `--output-format stream-json` (since `agy -p` ignores piped stdin), `--sandbox`, `--no-server`, `--disable-slash-commands`, explicit `permissions.deny` rules via `--settings`, and deletes each temporary conversation afterwards.

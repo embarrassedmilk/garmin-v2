@@ -51,7 +51,7 @@ async function load() {
     if (COACH.running) pollCoach();
 }
 
-// Coach: an overview of the last 28 days, written on demand by Claude Code on the Pi (backend/insights.py).
+// Coach: an overview of the last 28 days, written on demand by agy on the Pi (backend/insights.py).
 // The reply is plain text with "## " headings, "- " bullets and **bold**; everything else is escaped.
 const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 function coachText(t) {
@@ -84,7 +84,7 @@ function coachPlanHtml() {
 }
 function coachBodyHtml() {
     const c = COACH, when = s => new Date(s).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-    const btn = c.running ? '<button id="coach-go" disabled>Writing… (up to 3 minutes)</button>'
+    const btn = c.running ? '<button id="coach-go" disabled>Writing… (up to 4 minutes)</button>'
         : `<button id="coach-go">${c.text ? 'Regenerate' : 'Write overview'}</button>`;
     const failed = c.ok === false && !c.running ? `<p class="coach-err">Last attempt failed (${when(c.generated_at)}): ${esc(c.error)}</p>` : '';
     const older = (c.history || []).map(h => `<details><summary>${when(h.text_at)}</summary><div class="coach-text">${coachText(h.text)}</div></details>`).join('');
@@ -110,7 +110,7 @@ function pollCoach() {
 }
 async function startCoach() {
     try { COACH = await api('/api/insights', { method: 'POST' }) }
-    catch (err) { COACH = await api('/api/insights'); if (!COACH.running) say('Coach: ' + err.message) }  // 409: Claude is busy
+    catch (err) { COACH = await api('/api/insights'); if (!COACH.running) say('Coach: ' + err.message) }  // 409: agy is busy
     document.querySelectorAll('#coach-body').forEach(b => { b.innerHTML = coachBodyHtml() });
     if (COACH.running) pollCoach();
 }
@@ -248,7 +248,7 @@ function markView(view) {
 // Builds a view into app, adding its charts to list: the page itself, or the next view sliding in during a swipe.
 function fill(app, view, list) {
     if (view === 'workouts') { app.innerHTML = `<section id="workouts">${workoutsHtml()}</section>`; return }
-    if (view === 'coach') { app.innerHTML = `<section id="coach"><div id="coach-plan">${coachPlanHtml()}</div><h3>Overview</h3><p>How you're doing against your marathon plan, recovery, and what to do this week, written on request by Claude on the Pi from the last 28 days of data. It reads its last few overviews, so it can follow up on them. It can be wrong, and it isn't medical advice.</p><div id="coach-body">${coachBodyHtml()}</div>${coachNotesHtml()}</section>`; return }
+    if (view === 'coach') { app.innerHTML = `<section id="coach"><div id="coach-plan">${coachPlanHtml()}</div><h3>Overview</h3><p>How you're doing against your marathon plan, recovery, and what to do this week, written on request by agy on the Pi from the last 28 days of data. It reads its last few overviews, so it can follow up on them. It can be wrong, and it isn't medical advice.</p><div id="coach-body">${coachBodyHtml()}</div>${coachNotesHtml()}</section>`; return }
     if (!DAILY.length) { app.innerHTML = '<div class="empty">No data yet. Select <b>Sync now</b> to load the last 28 days from Garmin.</div>'; return }
     const L = [...DAILY].reverse(), last = k => (L.find(r => r[k] != null) || {})[k];
     const sl = L.find(r => r.sleep_s != null) || {}, tot = (sl.deep_s || 0) + (sl.light_s || 0) + (sl.rem_s || 0) + (sl.awake_s || 0) || 1;
@@ -495,13 +495,13 @@ function drawRoute(points) {
     popMap.fitBounds(route.getBounds(), { padding: [16, 16] });
 }
 
-// A short Claude summary per run (backend/insights.py): stored once written, on request only.
+// A short agy summary per run (backend/insights.py): stored once written, on request only.
 function runSummaryBody(id, s, err) {
     const when = s.generated_at && new Date(s.generated_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
     const btn = s.running ? '<button disabled>Writing… (a minute or two)</button>'
         : `<button data-run-summary="${id}">${s.text ? 'Regenerate' : 'Write summary'}</button>`;
     const fail = err || (!s.running && s.error && 'Last attempt failed: ' + s.error);
-    return `${s.text ? `<p class="run-summary">${esc(s.text)}</p>` : '<p>What went well and what could be better, compared with your earlier runs and their summaries, written by Claude on the Pi.</p>'}
+    return `${s.text ? `<p class="run-summary">${esc(s.text)}</p>` : '<p>What went well and what could be better, compared with your earlier runs and their summaries, written by agy on the Pi.</p>'}
   ${fail ? `<p class="coach-err">${esc(fail)}</p>` : ''}<div class="tagbar">${btn}${when ? `<span class="none">Written ${when}</span>` : ''}</div>`;
 }
 let runSummaryTimer = null;
@@ -514,7 +514,7 @@ function showRunSummary(id, s, err) {
 }
 async function startRunSummary(id) {
     try { showRunSummary(id, await api(`/api/activities/${id}/summary`, { method: 'POST' })) }
-    catch (err) { showRunSummary(id, await api(`/api/activities/${id}/summary`), err.message) }  // 409: Claude is busy
+    catch (err) { showRunSummary(id, await api(`/api/activities/${id}/summary`), err.message) }  // 409: agy is busy
 }
 
 async function openRun(a) {
